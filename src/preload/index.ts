@@ -16,6 +16,15 @@ contextBridge.exposeInMainWorld('kairoden', {
   showItemInFolder: (p: string) => ipcRenderer.invoke('shell:showItem', p),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   relaunch: () => ipcRenderer.invoke('app:relaunch'),
+  downloadAndInstallUpdate: (payload: { url: string; fileName: string; expectedSha256: string; version?: string }) =>
+    ipcRenderer.invoke('updates:download-and-install', payload),
+  onUpdateProgress: (cb: (data: { phase: string; received?: number; total?: number; percent?: number; message?: string }) => void) => {
+    const h = (_e: unknown, data: { phase: string; received?: number; total?: number; percent?: number; message?: string }): void => cb(data)
+    ipcRenderer.on('updates:progress', h)
+    return () => {
+      ipcRenderer.removeListener('updates:progress', h)
+    }
+  },
   setAutoLaunch: (enabled: boolean) => ipcRenderer.invoke('app:set-auto-launch', enabled),
   setCloseToTray: (enabled: boolean) => ipcRenderer.invoke('app:set-close-to-tray', enabled),
   notify: (title: string, body?: string) => ipcRenderer.invoke('app:notify', { title, body }),

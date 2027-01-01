@@ -10,6 +10,12 @@ export const DEFAULT_UPDATE_REPO = 'Patisight/Kairoden-Markets'
 const PRERELEASE_RE = /[-+](alpha|beta|preview|rc)(?:[.-]?(\d+))?/i
 const PRE_STAGE_ORDER: Record<string, number> = { alpha: 1, beta: 2, preview: 3, rc: 4 }
 const VALID_TAG_RE = /^v?\d+\.\d+\.\d+(?:\.\d+)?(?:-(?:alpha|beta|preview|rc)\.\d+)?$/i
+const SAFE_WIN_INSTALLER_RE = /^Kairoden-Markets-Setup-[\w.\-]+\.exe$/i
+const ALLOWED_ASSET_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com'
+])
 
 export interface LocalGitInfo {
   gitInstalled: boolean
@@ -38,6 +44,10 @@ export interface UpdatePlan {
   source: 'github-releases' | 'git-tags' | 'none'
   releaseUrl: string
   installerAssetUrl: string
+  installerAssetName: string
+  installerAssetSize: number
+  installerSha256: string
+  checksumsUrl: string
   releaseNotesSummary: string
   createdAt: number
   expiresAt: number
@@ -91,6 +101,31 @@ export function parseGitHubRepo(remoteUrl: string): string {
   if (m) return m[1]
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return s
   return ''
+}
+
+export function isAllowedAssetUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(String(rawUrl || '').trim())
+    return u.protocol === 'https:' && ALLOWED_ASSET_HOSTS.has(u.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+export function isSafeWindowsInstallerName(name: string): boolean {
+  return SAFE_WIN_INSTALLER_RE.test(String(name || '').trim())
+}
+
+/** Parse standard `sha256sum` output (`<hex>  <filename>`) into lowercase filename -> hash map. */
+export function parseSha256Sums(content: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const line of String(content || '').split(/\r?\n/)) {
+    const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/)
+    if (!m) continue
+    const file = path.basename(m[2].trim()).toLowerCase()
+    out[file] = m[1].toLowerCase()
+  }
+  return out
 }
 
 function runGit(args: string[], cwd: string, timeoutMs = 20_000): { ok: boolean; stdout: string; stderr: string } {
@@ -187,16 +222,49 @@ function buildPlan(input: Omit<UpdatePlan, 'planId' | 'createdAt' | 'expiresAt' 
   }
 }
 
-function pickInstallerAsset(assets: { name?: string; browser_download_url?: string }[] | undefined, platform = process.platform): string {
-  if (!Array.isArray(assets) || !assets.length) return ''
-  const matcher =
-    platform === 'win32'
-      ? /\.exe$/i
-      : platform === 'darwin'
-        ? /\.dmg$/i
-        : /\.(appimage|deb|tar\.gz|zip)$/i
-  const found = assets.find((a) => matcher.test(String(a.name || '')))
-  return found?.browser_download_url ? String(found.browser_download_url) : ''
+interface GitHubAsset {
+  name?: string
+  size?: number
+  digest?: string
+  browser_download_url?: string
+}
+
+interface GitHubRelease {
+  tag_name?: string
+  draft?: boolean
+  prerelease?: boolean
+  html_url?: string
+  body?: string
+  assets?: GitHubAsset[]
+}
+
+function pickInstallerAsset(
+  assets: GitHubAsset[] | undefined,
+  platform = process.platform
+): { url: string; name: string; size: number; sha256: string; checksumsUrl: string } {
+  const empty = { url: '', name: '', size: 0, sha256: '', checksumsUrl: '' }
+  if (!Array.isArray(assets) || !assets.length) return empty
+  const checksumAsset = assets.find((a) => String(a.name || '').toLowerCase() === 'sha256sums.txt')
+  const checksumsUrl =
+    checksumAsset?.browser_download_url && isAllowedAssetUrl(checksumAsset.browser_download_url)
+      ? String(checksumAsset.browser_download_url)
+      : ''
+
+  // Currently only Windows NSIS desktop installer is officially published.
+  if (platform !== 'win32') return { ...empty, checksumsUrl }
+  const found = assets.find((a) => isSafeWindowsInstallerName(String(a.name || '')))
+  if (!found?.browser_download_url || !isAllowedAssetUrl(found.browser_download_url)) {
+    return { ...empty, checksumsUrl }
+  }
+  const digestRaw = String(found.digest || '').trim()
+  const digestMatch = digestRaw.match(/^sha256:([a-fA-F0-9]{64})$/)
+  return {
+    url: String(found.browser_download_url),
+    name: String(found.name || ''),
+    size: Number(found.size || 0),
+    sha256: digestMatch ? digestMatch[1].toLowerCase() : '',
+    checksumsUrl
+  }
 }
 
 function resolveRemoteTagSha(targetTag: string, remoteUrl: string, appDir: string): string {
@@ -214,23 +282,16 @@ function resolveRemoteTagSha(targetTag: string, remoteUrl: string, appDir: strin
   return peeled || raw
 }
 
-interface GitHubRelease {
-  tag_name?: string
-  draft?: boolean
-  prerelease?: boolean
-  html_url?: string
-  body?: string
-  assets?: { name?: string; browser_download_url?: string }[]
-}
-
 export async function checkForUpdates(opts: {
   currentVersion: string
   channel: UpdateChannel
   appDir: string
   configuredRepo?: string
+  platform?: NodeJS.Platform
   fetchImpl?: typeof fetch
 }): Promise<UpdateCheckResult> {
   const channel = normalizeChannel(opts.channel)
+  const platform = opts.platform || process.platform
   const git = getLocalGitInfo(opts.appDir, opts.configuredRepo)
   const repo = git.effectiveRepo
   const fetchFn = opts.fetchImpl || fetch
@@ -278,6 +339,25 @@ export async function checkForUpdates(opts: {
       const targetVersion = targetTag.replace(/^[vV]/, '')
       const hasUpdate = compareSemver(targetVersion, opts.currentVersion) > 0
       const targetCommit = git.isGitRepo && git.remoteUrl ? resolveRemoteTagSha(targetTag, git.remoteUrl, opts.appDir) : ''
+      const asset = pickInstallerAsset(best.assets, platform)
+
+      // Fetch SHA256SUMS.txt when available and the GitHub API asset lacked a digest field.
+      let installerSha256 = asset.sha256
+      if (hasUpdate && asset.name && !installerSha256 && asset.checksumsUrl) {
+        try {
+          const sumRes = await fetchFn(asset.checksumsUrl, {
+            headers: { 'User-Agent': `Kairoden-Markets/${opts.currentVersion}` },
+            signal: AbortSignal.timeout(8_000)
+          })
+          if (sumRes.ok) {
+            const sums = parseSha256Sums(await sumRes.text())
+            installerSha256 = sums[asset.name.toLowerCase()] || ''
+          }
+        } catch {
+          /* surfaced as manual download fallback in UI */
+        }
+      }
+
       const plan = buildPlan({
         repo,
         channel,
@@ -289,7 +369,11 @@ export async function checkForUpdates(opts: {
         hasUpdate,
         source: 'github-releases',
         releaseUrl: String(best.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(targetTag)}`),
-        installerAssetUrl: pickInstallerAsset(best.assets),
+        installerAssetUrl: asset.url,
+        installerAssetName: asset.name,
+        installerAssetSize: asset.size,
+        installerSha256,
+        checksumsUrl: asset.checksumsUrl,
         releaseNotesSummary: String(best.body || '').slice(0, 1200)
       })
       return {
@@ -343,6 +427,10 @@ export async function checkForUpdates(opts: {
           source: 'git-tags',
           releaseUrl: `https://github.com/${repo}/releases/tag/${encodeURIComponent(best.tag)}`,
           installerAssetUrl: '',
+          installerAssetName: '',
+          installerAssetSize: 0,
+          installerSha256: '',
+          checksumsUrl: '',
           releaseNotesSummary: ''
         })
         return {
@@ -424,7 +512,7 @@ export function applyGitUpdate(opts: {
   if (!git.gitInstalled || !git.isGitRepo) {
     return {
       ok: false,
-      message: '当前为安装包运行模式（非 Git 源码仓库），请前往 Release 页面下载对应安装包升级；个人数据目录会自动保留。'
+      message: '当前为独立安装包运行模式，请使用“一键下载并安装更新”或前往 Release 页面下载新版安装包；个人数据目录会自动保留。'
     }
   }
   if (git.dirty) {
@@ -458,6 +546,6 @@ export function applyGitUpdate(opts: {
     ok: true,
     updatedTo: opts.plan.targetTag,
     commit: head,
-    message: `已精准切换至 ${opts.plan.targetTag}（${head}）。请执行 npm install && npm run build 后重启；个人数据目录保持独立不变。`
+    message: `已精准切换至 ${opts.plan.targetTag}（${head}）。请运行 npm install && npm run build 后重启；个人数据目录保持独立不变。`
   }
 }

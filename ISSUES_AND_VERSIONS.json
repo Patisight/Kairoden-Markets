@@ -1,34 +1,51 @@
 {
-  "current_version": "0.1.0-beta.1",
+  "current_version": "0.1.0-beta.2",
   "updated_at": "2027-01-01",
-  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json and bilingual changelogs.",
+  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json, CHANGELOG*.md, RELEASE_NOTES.md, and GitHub Releases.",
   "issue_stats": {
-    "total_issues": 6,
-    "resolved_issues": 6,
+    "total_issues": 12,
+    "resolved_issues": 12,
     "open_issues": 0,
     "by_category": [
       { "category": "开源通用化与隐私脱敏", "count": 2, "resolved": 2 },
       { "category": "程序与个人数据分离", "count": 1, "resolved": 1 },
       { "category": "合规与模型协议（MITNC-1.0）", "count": 1, "resolved": 1 },
-      { "category": "远程更新与通道隔离", "count": 1, "resolved": 1 },
-      { "category": "CI 门禁与双语文档", "count": 1, "resolved": 1 }
+      { "category": "远程更新与自动发布", "count": 3, "resolved": 3 },
+      { "category": "多端启动与运行时可靠性", "count": 3, "resolved": 3 },
+      { "category": "CI 门禁与双语文档", "count": 2, "resolved": 2 }
     ]
   },
   "versions": [
     {
+      "version": "v0.1.0-beta.2",
+      "date": "2027-01-01",
+      "title": "抢先体验版：Windows 桌面端一键升级、纯网页模式与自动发布",
+      "issues_fixed": 5,
+      "summary": "修复全新克隆构建与 Electron 启动问题，新增 Windows 桌面端应用内下载/SHA-256 校验/静默升级闭环、CI 自动打包 Windows .exe + SHA256SUMS.txt 发布流，以及跨平台纯网页启动模式（start-web.bat / start-web.sh）。",
+      "issue_ids": ["KM-08", "KM-09", "KM-10", "KM-11", "KM-12"],
+      "highlights": [
+        "【KM-08】锚定 .gitignore 根目录规则（/brain/ 等），确保 src/renderer/src/components/brain/ 6 个 Vue 组件完整入库。",
+        "【KM-09】新增 scripts/ensure-electron.mjs（缺运行时自动安装并回退 npmmirror），start.bat/.sh 改为直接启动原生桌面窗口。",
+        "【KM-10】scripts/sqlite-abi.mjs 增加重试与 npmmirror 预编译包回退，修复国内网络 ECONNRESET。",
+        "【KM-11】CI 新增 windows-latest 安装包构建与 SHA256SUMS.txt 生成，桌面端「关于」页支持一键下载、校验 SHA-256 并静默覆盖升级重启。",
+        "【KM-12】新增纯网页模式（npm run web / start-web.bat / start-web.sh，cli.ts 支持 --open），Mac/Linux 用户免装 Electron 即用；update.bat/.sh 更新标签后自动重装依赖并构建。"
+      ]
+    },
+    {
       "version": "v0.1.0-beta.1",
       "date": "2027-01-01",
       "title": "抢先体验首版：Kairoden Markets 开源重构",
-      "issues_fixed": 6,
-      "summary": "完成 Kairoden Markets 品牌与干净历史重构，实现程序与个人数据三级分离、MITNC-1.0 合规、合成脱敏测试夹具、通道隔离远程更新与跨平台 CI/Release 门禁。",
-      "issue_ids": ["KM-01", "KM-02", "KM-03", "KM-04", "KM-05", "KM-06"],
+      "issues_fixed": 7,
+      "summary": "完成 Kairoden Markets 品牌统一与干净历史重构，重绘黑金 K 图标，实现程序与个人数据三级分离、MITNC-1.0 合规、合成脱敏测试夹具、通道隔离更新检测与跨平台 CI 门禁。",
+      "issue_ids": ["KM-01", "KM-02", "KM-03", "KM-04", "KM-05", "KM-06", "KM-07"],
       "highlights": [
-        "【KM-01】新建干净 Git 仓库历史，剥离私人数据库、私人记忆快照、旧迁移笔记与内部测试报告。",
-        "【KM-02】清理 brain_template 与测试夹具中的个人路径/标识，改用临时目录合成数据并重算 root-manifest.json。",
-        "【KM-03】实现 KAIRODEN_MARKETS_HOME → data-location.json 指针 → 系统标准用户目录分离，兼容关联旧版数据目录。",
-        "【KM-04】采用 MITNC-1.0 许可协议并移除内置 Anthropic/Claude 预设与适配器，保留通用 OpenAI 兼容协议。",
-        "【KM-05】新增 src/server/updater.ts、scripts/updater.mjs、update.bat/.sh 与关于页通道隔离更新面板。",
-        "【KM-06】补齐中英双语 README/CHANGELOG/CONTRIBUTING、COMPATIBILITY、RELEASE_NOTES、hygiene-check 与 GitHub Actions CI/Release。"
+        "【KM-01】新建干净 Git 仓库历史，剥离全部私人数据库、私人记忆快照与内部测试报告。",
+        "【KM-02】重绘 Kairoden Markets 图标（PNG/ICO/ICNS），重写通用空白 brain_template 与测试夹具并重算 root-manifest.json。",
+        "【KM-03】实现 KAIRODEN_MARKETS_HOME → data-location.json 指针 → 系统标准用户目录分离，统一使用 kairoden-markets.db。",
+        "【KM-04】采用 MITNC-1.0 许可协议并移除排除供应商预设与适配器，保留通用 OpenAI 兼容协议。",
+        "【KM-05】新增 src/server/updater.ts、scripts/updater.mjs 与关于页 Stable/Beta 通道隔离检测面板。",
+        "【KM-06】补齐中英双语 README/CHANGELOG/CONTRIBUTING、COMPATIBILITY、RELEASE_NOTES、hygiene-check 与 GitHub Actions。",
+        "【KM-07】全链路品牌统一为 Kairoden Markets，彻底清理遗留旧命名与旧环境变量。"
       ]
     }
   ]

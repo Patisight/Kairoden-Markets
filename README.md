@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
-**版本**：`v0.1.0-beta.1`（抢先体验版） · **协议**：[MITNC-1.0](LICENSE) · **所属系列**：泊见科技（Patisight）Kairoden AI 应用系列（姊妹项目：[Kairoden Lab](https://github.com/Patisight/Kairoden-Lab)）
+**版本**：`v0.1.0-beta.2`（抢先体验版） · **协议**：[MITNC-1.0](LICENSE) · **所属系列**：泊见科技（Patisight）Kairoden AI 应用系列（姊妹项目：[Kairoden Lab](https://github.com/Patisight/Kairoden-Lab)）
 
 **Kairoden Markets** 是一款开源、本地优先（Local-First）的 AI 自主投资研究与模拟交易工作台。它将**真实行情与严谨账本、分层 Markdown 认知档案（AI Brain）、自主节律调度、多维深度调研与可验证反思进化**融为一体，让 AI 投资者作为一个独立个体长期运行、持续进化，并与人类保持辩证共成长。
 
@@ -24,18 +24,27 @@
    - 内置 **OpenCode Go、OpenAI、DeepSeek 官方** 及 **自定义 OpenAI 兼容**（Ollama、vLLM、自建网关等）配置预设；
    - 密钥使用 AES-256-GCM 结合本机 `secret.key` 加密保存，导出记忆包默认排除密钥与登录凭证。
    - 按 [MITNC-1.0](LICENSE) 协议，仓库不包含 Anthropic/Claude 内置预设与适配器。
-4. **零服务器通道隔离更新**：
+4. **零服务器通道隔离更新（Windows 桌面端一键升级）**：
    - 支持 **正式版（Stable）** 与 **抢先体验版（Beta）** 双通道隔离；
-   - 通过 `checkForUpdates()` 生成绑定 `repo/channel/targetTag/targetCommit` 的更新计划，拒绝 `stable` 通道误拉预发布标签，并自动在 GitHub API 限流时回退 `git ls-remote --tags`。
+   - 推送 `v*` 标签后由 GitHub Actions 自动打包发布 `Kairoden-Markets-Setup-<版本>.exe`、源码归档与 `SHA256SUMS.txt`；
+   - Windows 桌面端在「关于 → 检查远程更新」中支持**一键下载、校验 SHA-256、静默覆盖安装并自动重启**（不触碰个人数据目录）；网页/源码模式通过 `update.bat` / `./update.sh` 精准切换标签并自动重建。
 5. **开箱即用的跨平台开源仓库**：
    - 仓库内零个人数据库、零私人记忆快照、零硬编码路径；全部测试使用临时目录内合成的脱敏数据，开箱即可通过 `npm run hygiene && npm run typecheck && npm test && npm run build`。
 
 ---
 
-## 快速开始
+## 三种使用方式（按端选择）
 
-### 环境要求
-- Node.js `22+` 与 npm（源码开发 / 构建）
+| 方式 | 适用系统 | 启动入口 | 更新方式 |
+|---|---|---|---|
+| **① Windows 桌面安装包（推荐）** | Windows 10/11 x64 | 从 [GitHub Releases](https://github.com/Patisight/Kairoden-Markets/releases) 下载 `Kairoden-Markets-Setup-*.exe` 安装（未签名包如遇 SmartScreen 提示请选择“仍要运行”，可对照 `SHA256SUMS.txt` 校验） | 软件内「关于 → 检查远程更新 → 一键下载并安装」 |
+| **② 纯网页模式（免下 Electron）** | Windows / macOS / Linux | 克隆源码后运行 `start-web.bat`（Win）或 `./start-web.sh`（Mac/Linux），自动在浏览器打开 `http://127.0.0.1:8010` | `update.bat` / `./update.sh` |
+| **③ 源码桌面模式（进阶/开发）** | Windows / macOS / Linux | 克隆源码后运行 `start.bat`（Win）或 `./start.sh`（Mac/Linux），自动安装 Electron 并打开原生桌面窗口 | `update.bat` / `./update.sh` |
+
+> 说明：目前官方桌面安装包仅发布 **Windows x64**（macOS `.dmg` 暂未打包，Mac 用户推荐使用纯网页模式）。
+
+### 环境要求（仅方式 ② / ③ 需要）
+- Node.js `22+` 与 npm
 - 任一 OpenAI 兼容模型 API Key，或本机运行的 Ollama / vLLM 等免密兼容服务
 
 ### 从源码启动
@@ -45,9 +54,11 @@ git clone https://github.com/Patisight/Kairoden-Markets.git
 cd Kairoden-Markets
 npm install
 
-# 启动原生桌面软件（Windows 直接双击 start.bat，macOS / Linux 运行 ./start.sh）
-# 自动补齐 Electron 运行时、对齐 SQLite ABI、按需构建并直接打开桌面窗口
-./start.sh   # Windows 双击 start.bat
+# 方式 ②：纯网页模式（免下载 Electron，Win / Mac / Linux 通用）
+./start-web.sh   # Windows 双击 start-web.bat（或 npm run web）
+
+# 方式 ③：原生桌面窗口模式（自动补齐 Electron 运行时与 SQLite ABI）
+./start.sh       # Windows 双击 start.bat
 
 # 开发热重载模式（仅开发者使用，会先启动本地 Vite 服务再拉起 Electron 窗口）
 npm run dev

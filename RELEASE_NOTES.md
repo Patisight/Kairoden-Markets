@@ -1,23 +1,35 @@
-# Kairoden Markets v0.1.0-beta.1 (Early Access)
+# Kairoden Markets v0.1.0-beta.2 (Early Access)
 
-> **Early Access / Pre-release**: Initial public open-source release of **Kairoden Markets** (Patisight / 泊见科技 Kairoden AI Suite). Designed for research, education, and simulated paper trading only.
+> **Early Access / Pre-release**: Introduces **in-app one-click Windows desktop updates** backed by automated GitHub Release installer builds (`SHA256SUMS.txt` verified), **cross-platform pure Web mode**, and fresh-clone reliability fixes.
 
-## Highlights
-- Clean open-source baseline with zero personal databases, Brain archives, or hardcoded paths in Git history.
-- Strict separation of application code and personal data (`KAIRODEN_MARKETS_HOME` → `data-location.json` pointer → OS user directory), with read-only detection and reuse of legacy local vaults.
-- Zero-server channel-isolated remote updater (`Stable` / `Beta`) backed by GitHub Releases with `git ls-remote --tags` fallback.
-- Adopted **MITNC-1.0** license and standardized on universal OpenAI-compatible LLM gateways (built-in Anthropic/Claude presets removed).
-- Added synthetic test fixtures, `scripts/hygiene-check.mjs`, bilingual docs, and cross-platform CI/Release workflow.
+## Release Assets
+- **`Kairoden-Markets-Setup-0.1.0-beta.2.exe`** — Official Windows x64 desktop installer (unsigned; Windows SmartScreen may prompt "Unknown publisher" — verify via `SHA256SUMS.txt`).
+- **`kairoden-markets-v0.1.0-beta.2.zip`** — Clean source archive for Web mode or source desktop runs.
+- **`SHA256SUMS.txt`** — SHA-256 checksums for installer and source archive.
+- **macOS `.dmg`**: Not published yet; macOS / Linux users can run pure Web mode via `./start-web.sh` or `npm run web`.
+
+## What's Changed Since `v0.1.0-beta.1`
+- **In-App Windows Auto-Update (`KM-11`)**: Check updates under *About → Channel-Isolated Remote Update*, download the release `.exe` over system proxy, verify SHA-256 automatically, apply silently (`/S`), and relaunch without touching `%APPDATA%\KairodenMarkets\`.
+- **Automated Release Pipeline (`KM-11`)**: Every `v*` tag push now triggers Windows installer packaging + `SHA256SUMS.txt` generation in GitHub Actions.
+- **Pure Web Mode (`KM-12`)**: Run Kairoden Markets in any browser on Windows, macOS, or Linux with zero Electron download via `start-web.bat` / `./start-web.sh` / `npm run web`.
+- **Fresh-Clone Fixes (`KM-08`–`KM-10`)**: Fixed `.gitignore` root anchoring for `src/renderer/src/components/brain/`, added `scripts/ensure-electron.mjs` + `npmmirror` fallback, launched native desktop mode from `start.bat` / `./start.sh`, and added retry + `npmmirror` fallback to `scripts/sqlite-abi.mjs`.
+- **Automatic Rebuild on Source Updates (`KM-12`)**: `update.bat` / `./update.sh` automatically run `npm ci && npm run build` when switching to a newer tag.
 
 ---
 
 ## 中文说明（抢先体验版）
 
-> **抢先体验版（Pre-release）**：**Kairoden Markets**（泊见科技 / Patisight Kairoden 系列）首个开源重构版本。仅用于投研、学习与模拟盘演练。
+> **抢先体验版（Pre-release）**：正式上线 **Windows 桌面端应用内一键检测/下载/校验/静默升级**、GitHub Actions 自动打包发布流，以及免下载 Electron 的 **跨平台纯网页模式**。
 
-### 本版亮点
-- 全新干净开源仓库历史，零个人数据库、零私人记忆快照、零硬编码路径。
-- 严格实现程序与个人数据三级分离（`KAIRODEN_MARKETS_HOME` → `data-location.json` 指针 → 系统标准用户目录），并支持只读探测与关联旧版数据目录。
-- 上线零服务器通道隔离远程更新（正式版 Stable / 抢先体验版 Beta），并在 GitHub API 限流时自动回退 `git ls-remote --tags`。
-- 切换为 **MITNC-1.0** 协议并移除内置 Anthropic/Claude 预设，统一采用通用 OpenAI 兼容模型接口。
-- 全面切换为临时目录合成脱敏测试夹具，新增 `scripts/hygiene-check.mjs`、中英双语文档与跨平台 CI/Release 流程。
+### 本版发布附件
+- **`Kairoden-Markets-Setup-0.1.0-beta.2.exe`**：Windows x64 桌面安装包（开源版暂未购买代码签名证书，首次运行如遇 SmartScreen 提示请选择“仍要运行”，可对照 `SHA256SUMS.txt` 校验完整性）。
+- **`kairoden-markets-v0.1.0-beta.2.zip`**：干净源码归档（用于纯网页模式或源码桌面模式）。
+- **`SHA256SUMS.txt`**：安装包与源码包 SHA-256 校验文件。
+- **macOS `.dmg`**：暂未发布；macOS / Linux 用户可使用纯网页模式（`./start-web.sh` 或 `npm run web`）。
+
+### 相对 `v0.1.0-beta.1` 的核心更新
+- **Windows 桌面端一键升级（`KM-11`）**：在「关于 → 通道隔离远程更新」点击「检查远程更新」→「一键下载并安装」，自动走系统代理下载、核验 SHA-256、静默覆盖安装并自动重启，**绝不影响 `%APPDATA%\KairodenMarkets\` 个人数据**。
+- **CI 自动发版（`KM-11`）**：推送 `v*` 标签后由 GitHub Actions 自动构建 `.exe`、`.blockmap`、`latest.yml`、源码 `.zip` 与 `SHA256SUMS.txt` 并挂到 Release。
+- **跨平台纯网页模式（`KM-12`）**：新增 `start-web.bat` / `./start-web.sh` / `npm run web`（`cli.ts` 支持 `--open`），Win/Mac/Linux 通用，免下 Electron。
+- **全新克隆启动修复（`KM-08`–`KM-10`）**：锚定 `.gitignore` 修复 6 个脑图 UI 组件遗漏、新增 `scripts/ensure-electron.mjs` 自动安装与镜像回退、`start.bat/.sh` 直接启动原生桌面窗口、`sqlite-abi.mjs` 增加重试与 `npmmirror` 回退。
+- **源码/网页模式更新闭环（`KM-12`）**：`update.bat` / `./update.sh` 切换到新标签后自动执行 `npm ci && npm run build`。

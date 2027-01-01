@@ -15,8 +15,11 @@ import { providerPresets, ProviderService } from '../src/server/providers'
 import {
   checkForUpdates,
   compareSemver,
+  isAllowedAssetUrl,
   isPrerelease,
+  isSafeWindowsInstallerName,
   parseGitHubRepo,
+  parseSha256Sums,
   validateUpdatePlan
 } from '../src/server/updater'
 
@@ -140,5 +143,63 @@ describe('Kairoden Markets open-source & governance suite', () => {
     expect(
       validateUpdatePlan(betaRes.plan, { expectedRepo: 'Other/Repo', expectedChannel: 'beta' }).ok
     ).toBe(false)
+  })
+
+  it('validates Windows installer asset allowlists and SHA256SUMS.txt parsing', async () => {
+    const fakeHash = 'a'.repeat(64)
+    expect(parseSha256Sums(`${fakeHash}  Kairoden-Markets-Setup-0.1.0-beta.2.exe\n`)).toEqual({
+      'kairoden-markets-setup-0.1.0-beta.2.exe': fakeHash
+    })
+    expect(isAllowedAssetUrl('https://github.com/Patisight/Kairoden-Markets/releases/download/v0.1.0-beta.2/Kairoden-Markets-Setup-0.1.0-beta.2.exe')).toBe(true)
+    expect(isAllowedAssetUrl('http://github.com/evil.exe')).toBe(false)
+    expect(isAllowedAssetUrl('https://evil.example.com/Kairoden-Markets-Setup-0.1.0-beta.2.exe')).toBe(false)
+    expect(isSafeWindowsInstallerName('Kairoden-Markets-Setup-0.1.0-beta.2.exe')).toBe(true)
+    expect(isSafeWindowsInstallerName('../evil.exe')).toBe(false)
+    expect(isSafeWindowsInstallerName('other-app.exe')).toBe(false)
+
+    const exeUrl = 'https://github.com/Patisight/Kairoden-Markets/releases/download/v0.1.0-beta.2/Kairoden-Markets-Setup-0.1.0-beta.2.exe'
+    const sumUrl = 'https://github.com/Patisight/Kairoden-Markets/releases/download/v0.1.0-beta.2/SHA256SUMS.txt'
+    const mockFetch = async (input: unknown) => {
+      const u = String(input)
+      if (u === sumUrl) {
+        return new Response(`${fakeHash}  Kairoden-Markets-Setup-0.1.0-beta.2.exe\n`, { status: 200 })
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: 'v0.1.0-beta.2',
+            prerelease: true,
+            draft: false,
+            html_url: 'https://github.com/Patisight/Kairoden-Markets/releases/tag/v0.1.0-beta.2',
+            assets: [
+              { name: 'Kairoden-Markets-Setup-0.1.0-beta.2.exe', size: 123456, browser_download_url: exeUrl },
+              { name: 'SHA256SUMS.txt', size: 120, browser_download_url: sumUrl }
+            ]
+          }
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+
+    const winRes = await checkForUpdates({
+      currentVersion: '0.1.0-beta.1',
+      channel: 'beta',
+      platform: 'win32',
+      appDir: tmp('not-git-win'),
+      configuredRepo: 'Patisight/Kairoden-Markets',
+      fetchImpl: mockFetch as typeof fetch
+    })
+    expect(winRes.plan?.installerAssetUrl).toBe(exeUrl)
+    expect(winRes.plan?.installerSha256).toBe(fakeHash)
+
+    const macRes = await checkForUpdates({
+      currentVersion: '0.1.0-beta.1',
+      channel: 'beta',
+      platform: 'darwin',
+      appDir: tmp('not-git-mac'),
+      configuredRepo: 'Patisight/Kairoden-Markets',
+      fetchImpl: mockFetch as typeof fetch
+    })
+    expect(macRes.plan?.installerAssetUrl).toBe('')
   })
 })

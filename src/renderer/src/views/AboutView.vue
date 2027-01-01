@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Database, ExternalLink, FolderOpen, GitBranch, HardDrive, Info, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { Database, Download, ExternalLink, FolderOpen, GitBranch, HardDrive, Info, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import KairodenLogo from '../components/ui/KairodenLogo.vue'
 import { get, post, put } from '../api'
@@ -17,17 +17,40 @@ const updateResult = ref<any>(null)
 const loadError = ref('')
 const checking = ref(false)
 const applying = ref(false)
+const downloading = ref(false)
+const downloadProgress = ref<{ phase: string; percent?: number; received?: number; total?: number; message?: string } | null>(null)
 const licensesOpen = ref(false)
+
+let unsubProgress: (() => void) | null = null
 
 const app = computed(() => state.settings?.app || {})
 const version = computed(() => info.value?.version || app.value.version || '—')
 const isAdmin = computed(() => state.user?.role === 'admin')
+const isWebMode = computed(() => !window.kairoden)
+const isWinDesktop = computed(() => Boolean(window.kairoden?.downloadAndInstallUpdate) && (info.value?.platform || app.value.platform) === 'win32')
 const channel = computed<'stable' | 'beta'>(() => (updateStatus.value?.channel || app.value.updateChannel || 'beta') as 'stable' | 'beta')
+const canOneClickWinInstall = computed(() => {
+  const plan = updateResult.value?.plan
+  return Boolean(
+    isWinDesktop.value &&
+      !updateStatus.value?.git?.isGitRepo &&
+      updateResult.value?.hasUpdate &&
+      plan?.installerAssetUrl &&
+      plan?.installerAssetName &&
+      /^[a-f0-9]{64}$/i.test(String(plan?.installerSha256 || ''))
+  )
+})
 const dataModeLabel = computed(() => {
   const mode = updateStatus.value?.dataMode || app.value.dataMode || 'os-default'
   if (mode === 'env') return '环境变量隔离 (env)'
   if (mode === 'pointer') return '自定义指针目录 (pointer)'
   return '系统标准用户目录 (os-default)'
+})
+const runtimeModeLabel = computed(() => {
+  if (updateStatus.value?.git?.isGitRepo) {
+    return `${isWebMode.value ? '网页模式 · ' : '源码桌面 · '}Git (${updateStatus.value.git.branch || 'detached'} @ ${updateStatus.value.git.commit || '—'})`
+  }
+  return isWebMode.value ? '纯网页模式' : 'Windows 独立安装包'
 })
 
 const thirdPartyLicenses = [
@@ -61,6 +84,7 @@ async function switchChannel(next: 'stable' | 'beta'): Promise<void> {
     await put('/updates/channel', { channel: next })
     await refreshSettings()
     updateResult.value = null
+    downloadProgress.value = null
     updateStatus.value = await get<any>('/updates/status')
     toast(`更新通道已切换为${next === 'beta' ? '抢先体验版 (Beta)' : '正式版 (Stable)'}`, 'success')
   } catch (e) {
@@ -71,6 +95,7 @@ async function switchChannel(next: 'stable' | 'beta'): Promise<void> {
 async function checkUpdate(): Promise<void> {
   if (checking.value) return
   checking.value = true
+  downloadProgress.value = null
   try {
     const res = await post<any>('/updates/check', { channel: channel.value })
     updateResult.value = res
@@ -85,12 +110,43 @@ async function checkUpdate(): Promise<void> {
   }
 }
 
+async function downloadAndInstall(): Promise<void> {
+  const plan = updateResult.value?.plan
+  if (!plan?.installerAssetUrl || !plan?.installerAssetName || !plan?.installerSha256 || downloading.value) return
+  const sizeHint = plan.installerAssetSize ? `（${fmtBytes(plan.installerAssetSize)}）` : ''
+  const yes = await confirmDialog({
+    title: `下载并安装 ${plan.targetTag}？`,
+    message: `将从 GitHub Releases 下载 ${plan.installerAssetName}${sizeHint}，校验 SHA-256 后静默覆盖安装并自动重启。你的个人数据目录（数据库、记忆库与密钥）不会受到任何影响。`,
+    confirmText: '一键更新'
+  })
+  if (!yes) return
+  downloading.value = true
+  downloadProgress.value = { phase: 'downloading', percent: 0, message: '准备下载…' }
+  try {
+    const res = await window.kairoden!.downloadAndInstallUpdate({
+      url: plan.installerAssetUrl,
+      fileName: plan.installerAssetName,
+      expectedSha256: plan.installerSha256,
+      version: plan.targetVersion
+    })
+    if (res.ok) {
+      toast(res.message, 'success', 9000)
+    } else {
+      toast(res.message, 'error', 9000)
+    }
+  } catch (e) {
+    toast((e as Error).message || '下载安装失败', 'error', 8000)
+  } finally {
+    downloading.value = false
+  }
+}
+
 async function applyUpdate(): Promise<void> {
   const plan = updateResult.value?.plan
   if (!plan?.planId || applying.value) return
   const yes = await confirmDialog({
     title: `切换到 ${plan.targetTag}？`,
-    message: '仅更新程序源码至已验证的发布标签，个人数据目录与记忆库保持独立不变。完成后请重新执行 npm install && npm run build 并重启。',
+    message: '仅更新程序源码至已验证的发布标签，个人数据目录与记忆库保持独立不变。完成后请重新执行 npm ci && npm run build 并重启（或直接运行 update.bat / ./update.sh 自动完成）。',
     confirmText: '执行更新'
   })
   if (!yes) return
@@ -117,7 +173,17 @@ onMounted(async () => {
   } catch {
     info.value = null
   }
+  if (window.kairoden?.onUpdateProgress) {
+    unsubProgress = window.kairoden.onUpdateProgress((data) => {
+      downloadProgress.value = data
+    })
+  }
   await load()
+})
+
+onUnmounted(() => {
+  unsubProgress?.()
+  unsubProgress = null
 })
 </script>
 
@@ -129,7 +195,7 @@ onMounted(async () => {
         <div class="page-desc">Kairoden Markets · 泊见科技（Patisight）Kairoden AI 应用系列</div>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="checking" @click="checkUpdate">
+        <button type="button" class="btn" :disabled="checking || downloading" @click="checkUpdate">
           <RefreshCw :size="14" :class="{ spin: checking }" /> {{ checking ? '检查中…' : '检查远程更新' }}
         </button>
       </div>
@@ -160,7 +226,7 @@ onMounted(async () => {
                 type="button"
                 class="btn btn-xs"
                 :class="channel === 'stable' ? 'btn-primary' : ''"
-                :disabled="!isAdmin"
+                :disabled="!isAdmin || downloading"
                 @click="switchChannel('stable')"
               >
                 正式版 Stable
@@ -169,7 +235,7 @@ onMounted(async () => {
                 type="button"
                 class="btn btn-xs"
                 :class="channel === 'beta' ? 'btn-primary' : ''"
-                :disabled="!isAdmin"
+                :disabled="!isAdmin || downloading"
                 @click="switchChannel('beta')"
               >
                 抢先体验 Beta
@@ -177,12 +243,33 @@ onMounted(async () => {
             </div>
           </div>
           <div><span>程序目录</span><code>{{ updateStatus?.appDir || app.appDir || '—' }}</code></div>
-          <div><span>运行模式</span><code>{{ updateStatus?.git?.isGitRepo ? `Git 源码 (${updateStatus.git.branch || 'detached'} @ ${updateStatus.git.commit || '—'})` : '独立安装包' }}</code></div>
+          <div><span>运行模式</span><code>{{ runtimeModeLabel }}</code></div>
 
           <div v-if="updateResult" class="notice mt12" :class="updateResult.hasUpdate ? 'success' : updateResult.ok ? '' : 'warn'">
             <div>{{ updateResult.message }}</div>
             <div v-if="updateResult.warning" class="tiny muted mt4">{{ updateResult.warning }}</div>
+            <div v-if="updateResult.hasUpdate && updateResult.plan?.installerSha256" class="tiny faint mt4">
+              SHA-256: <code>{{ String(updateResult.plan.installerSha256).slice(0, 16) }}…</code>
+            </div>
+            <div v-if="downloadProgress" class="mt8">
+              <div class="tiny muted row" style="justify-content: space-between">
+                <span>{{ downloadProgress.message || downloadProgress.phase }}</span>
+                <span v-if="downloadProgress.percent != null" class="num">{{ downloadProgress.percent }}%</span>
+              </div>
+              <div class="upd-bar mt4">
+                <div class="upd-bar-fill" :style="{ width: `${Math.max(4, downloadProgress.percent || 0)}%` }"></div>
+              </div>
+            </div>
             <div v-if="updateResult.hasUpdate && updateResult.plan" class="row wrap gap6 mt8">
+              <button
+                v-if="canOneClickWinInstall"
+                type="button"
+                class="btn btn-xs btn-primary"
+                :disabled="downloading"
+                @click="downloadAndInstall"
+              >
+                <Download :size="11" /> {{ downloading ? '更新中…' : `一键下载并安装 ${updateResult.plan.targetTag}` }}
+              </button>
               <button
                 v-if="updateStatus?.git?.isGitRepo && isAdmin"
                 type="button"
@@ -195,10 +282,10 @@ onMounted(async () => {
               <button
                 v-if="updateResult.plan.installerAssetUrl"
                 type="button"
-                class="btn btn-xs btn-primary"
+                class="btn btn-xs"
                 @click="openExternalUrl(updateResult.plan.installerAssetUrl)"
               >
-                下载安装包 <ExternalLink :size="11" />
+                手动下载安装包 <ExternalLink :size="11" />
               </button>
               <button
                 v-if="updateResult.plan.releaseUrl"
@@ -210,7 +297,9 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-          <div class="tiny muted mt8">正式版通道禁止拉取预发布 Beta 标签；更新过程绝不覆盖你的个人数据目录。</div>
+          <div class="tiny muted mt8">
+            正式版通道禁止拉取预发布 Beta 标签；Windows 桌面端支持应用内 SHA-256 校验一键升级，网页/源码模式可通过 <code>update.bat</code> / <code>./update.sh</code> 同步标签，个人数据目录始终独立保留。
+          </div>
         </div>
       </div>
 
@@ -241,9 +330,9 @@ onMounted(async () => {
         <div class="card-head"><HardDrive :size="14" class="accent" /><div class="card-title">运行环境</div></div>
         <div class="card-body about-kv">
           <div><span>应用版本</span><code class="num">{{ version }}</code></div>
-          <div><span>Electron</span><code class="num">{{ info?.electron || '—' }}</code></div>
-          <div><span>Node</span><code class="num">{{ info?.node || '—' }}</code></div>
-          <div><span>平台架构</span><code>{{ info?.platform || '—' }} {{ info?.arch || '' }}</code></div>
+          <div><span>Electron</span><code class="num">{{ info?.electron || '网页模式' }}</code></div>
+          <div><span>Node</span><code class="num">{{ info?.node || app.node || '—' }}</code></div>
+          <div><span>平台架构</span><code>{{ info?.platform || app.platform || '—' }} {{ info?.arch || '' }}</code></div>
           <div><span>数据库大小</span><code class="num">{{ health?.db?.size != null ? fmtBytes(health.db.size) : '—' }}</code></div>
           <div><span>记忆库规模</span><code class="num">{{ health?.brain?.documents ?? '—' }} 篇 · 基座 v{{ health?.brain?.rootVersion ?? '—' }}</code></div>
         </div>
@@ -389,6 +478,18 @@ onMounted(async () => {
   height: 5px;
   border-radius: 50%;
   background: var(--accent);
+}
+.upd-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  overflow: hidden;
+  border: 1px solid var(--line-subtle);
+}
+.upd-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.18s ease;
 }
 .license-link {
   border: 0;

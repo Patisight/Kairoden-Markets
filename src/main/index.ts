@@ -1,8 +1,12 @@
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, powerMonitor, powerSaveBlocker, screen, shell, systemPreferences } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
+import os from 'node:os'
+import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
 import zlib from 'node:zlib'
 import { createServer, RunningServer } from '../server/server'
+import { isAllowedAssetUrl, isSafeWindowsInstallerName } from '../server/updater'
 import {
   AppConfig,
   createPaths,
@@ -592,6 +596,127 @@ function registerIpc(apiBase: string, dataRoot: string): void {
     app.relaunch()
     app.quit()
   })
+  ipcMain.handle(
+    'updates:download-and-install',
+    async (
+      _e,
+      payload: { url?: string; fileName?: string; expectedSha256?: string; version?: string }
+    ): Promise<{ ok: boolean; message: string; path?: string }> => {
+      if (process.platform !== 'win32') {
+        return { ok: false, message: '当前仅 Windows 桌面端支持应用内自动安装更新；其他平台请使用网页版或源码更新。' }
+      }
+      const url = String(payload?.url || '').trim()
+      const fileName = String(payload?.fileName || '').trim()
+      const expectedSha256 = String(payload?.expectedSha256 || '').trim().toLowerCase()
+      if (!isAllowedAssetUrl(url)) {
+        return { ok: false, message: '拒绝下载：安装包地址不在允许的 GitHub Releases 域名内。' }
+      }
+      if (!isSafeWindowsInstallerName(fileName)) {
+        return { ok: false, message: `拒绝下载：非法安装包文件名（${fileName}）。` }
+      }
+      if (!/^[a-f0-9]{64}$/.test(expectedSha256)) {
+        return { ok: false, message: '当前 Release 缺少 SHA-256 校验值，请前往 Release 页面手动核对下载。' }
+      }
+
+      const sendProgress = (data: {
+        phase: 'downloading' | 'verifying' | 'launching' | 'error'
+        received?: number
+        total?: number
+        percent?: number
+        message?: string
+      }): void => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('updates:progress', data)
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const updateDir = path.join(os.tmpdir(), 'kairoden-markets-updates')
+      const tmpPath = path.join(updateDir, `${fileName}.part-${Date.now()}`)
+      const targetPath = path.join(updateDir, fileName)
+      fs.mkdirSync(updateDir, { recursive: true })
+      const out = fs.createWriteStream(tmpPath)
+      const hash = crypto.createHash('sha256')
+      let received = 0
+      let total = 0
+
+      try {
+        sendProgress({ phase: 'downloading', received: 0, total: 0, percent: 0, message: '正在连接 GitHub Releases…' })
+        const res = await net.fetch(url, {
+          headers: { 'User-Agent': `Kairoden-Markets/${appVersion}` },
+          signal: AbortSignal.timeout(10 * 60_000)
+        })
+        if (!res.ok || !res.body) {
+          throw new Error(`下载失败：HTTP ${res.status}`)
+        }
+        total = Number(res.headers.get('content-length') || 0)
+        const reader = res.body.getReader()
+        let lastEmit = 0
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (!value || !value.byteLength) continue
+          received += value.byteLength
+          hash.update(value)
+          if (!out.write(value)) {
+            await new Promise<void>((resolve) => out.once('drain', resolve))
+          }
+          const now = Date.now()
+          if (now - lastEmit > 150 || (total > 0 && received >= total)) {
+            lastEmit = now
+            const percent = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 0
+            sendProgress({ phase: 'downloading', received, total, percent, message: '正在下载安装包…' })
+          }
+        }
+        await new Promise<void>((resolve, reject) => {
+          out.end((err?: Error | null) => (err ? reject(err) : resolve()))
+        })
+
+        sendProgress({ phase: 'verifying', received, total: total || received, percent: 100, message: '正在校验 SHA-256…' })
+        const actualSha256 = hash.digest('hex').toLowerCase()
+        if (actualSha256 !== expectedSha256) {
+          try {
+            fs.rmSync(tmpPath, { force: true })
+          } catch {
+            /* ignore */
+          }
+          throw new Error(`SHA-256 校验失败（期望 ${expectedSha256.slice(0, 12)}…，实际 ${actualSha256.slice(0, 12)}…），已删除损坏文件。`)
+        }
+        if (fs.existsSync(targetPath)) fs.rmSync(targetPath, { force: true })
+        fs.renameSync(tmpPath, targetPath)
+
+        sendProgress({ phase: 'launching', received, total: total || received, percent: 100, message: '校验通过，正在启动安装并重启应用…' })
+        const child = spawn(targetPath, ['/S'], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: false
+        })
+        child.unref()
+        setTimeout(() => {
+          quitting = true
+          app.quit()
+        }, 600)
+        return { ok: true, path: targetPath, message: '安装包校验通过，正在静默升级并自动重启；个人数据目录保持独立不变。' }
+      } catch (err) {
+        try {
+          out.destroy()
+        } catch {
+          /* ignore */
+        }
+        try {
+          if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true })
+        } catch {
+          /* ignore */
+        }
+        const msg = err instanceof Error ? err.message : String(err)
+        sendProgress({ phase: 'error', message: msg })
+        return { ok: false, message: msg }
+      }
+    }
+  )
   ipcMain.handle('app:set-auto-launch', (_e, enabled: boolean) => {
     setAutoLaunch(!!enabled)
     running?.ctx.store.setSetting('app.autoLaunch', !!enabled)

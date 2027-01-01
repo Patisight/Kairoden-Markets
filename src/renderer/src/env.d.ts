@@ -20,6 +20,8 @@ interface KairodenBridge {
   showItemInFolder: (p: string) => Promise<void>
   openExternal: (url: string) => Promise<void>
   relaunch: () => Promise<void>
+  downloadAndInstallUpdate: (payload: { url: string; fileName: string; expectedSha256: string; version?: string }) => Promise<{ ok: boolean; message: string; path?: string }>
+  onUpdateProgress: (cb: (data: { phase: string; received?: number; total?: number; percent?: number; message?: string }) => void) => () => void
   setAutoLaunch: (enabled: boolean) => Promise<boolean>
   setCloseToTray: (enabled: boolean) => Promise<boolean>
   notify: (title: string, body?: string) => Promise<boolean>
