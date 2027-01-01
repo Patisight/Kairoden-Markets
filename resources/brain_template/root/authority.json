@@ -1,0 +1,136 @@
+{
+  "version": 6,
+  "updated": "2026-11-09",
+  "principle": "每个决策环节只有一个权威页；其余位置只许链接和一句话。",
+  "areas": [
+    {
+      "id": "mindset",
+      "title": "心法/信仰",
+      "canonical": "identity/mindset.md",
+      "mirrors": [
+        "identity/thinking.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "direction",
+      "title": "选方向",
+      "canonical": "knowledge/frameworks/direction-selection.md",
+      "mirrors": [
+        "identity/stock-selection.md",
+        "knowledge/sectors/_radar.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "stock-selection",
+      "title": "选股",
+      "canonical": "identity/stock-selection.md",
+      "mirrors": [
+        "knowledge/frameworks/investment-framework.md",
+        "facts/stocks/_深度分析规范.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "research-system",
+      "title": "调研执行/质量门禁",
+      "canonical": "knowledge/frameworks/research-system.md",
+      "mirrors": [
+        "system/automation"
+      ],
+      "protected": true
+    },
+    {
+      "id": "trading-discipline",
+      "title": "交易纪律",
+      "canonical": "identity/trading-strategy.md",
+      "mirrors": [
+        "system/trading-protocol.md",
+        "system/quant-trader.md",
+        "system/real-account-constitution.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "risk",
+      "title": "风控红线",
+      "canonical": "identity/risk.md",
+      "mirrors": [
+        "identity/rules.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "radar",
+      "title": "方向清单/兑现进度",
+      "canonical": "knowledge/sectors/_radar.md",
+      "mirrors": [],
+      "protected": true
+    },
+    {
+      "id": "candidate-pool",
+      "title": "标的候选",
+      "canonical": "system/candidate-pool.md",
+      "mirrors": [
+        "theses/_watchlist.md"
+      ],
+      "protected": true
+    },
+    {
+      "id": "strategy-state",
+      "title": "连续思维",
+      "canonical": "journal/strategy-state.md",
+      "mirrors": [],
+      "protected": true
+    },
+    {
+      "id": "portfolio-state",
+      "title": "持仓状态",
+      "canonical": "journal/portfolio-state.md",
+      "mirrors": [],
+      "protected": true
+    },
+    {
+      "id": "event-calendar",
+      "title": "事件日历",
+      "canonical": "system/event-calendar.md",
+      "mirrors": [],
+      "protected": true
+    },
+    {
+      "id": "prediction",
+      "title": "预测记分",
+      "canonical": "journal/prediction-scoreboard.md",
+      "mirrors": [],
+      "protected": true
+    },
+    {
+      "id": "performance",
+      "title": "交易实录",
+      "canonical": "journal/performance-log.md",
+      "mirrors": [
+        "journal/strategy-state.md"
+      ],
+      "protected": true
+    }
+  ],
+  "sizeBudgets": {
+    "journal/strategy-state.md": 40960,
+    "system/event-calendar.md": 40960,
+    "system/candidate-pool.md": 40960,
+    "knowledge/sectors/_radar.md": 40960,
+    "journal/performance-log.md": 40960,
+    "theses/*": 40960,
+    "LOG.md": 204800,
+    "default": 102400
+  },
+  "schemaDirs": [
+    "identity/",
+    "theses/",
+    "knowledge/",
+    "facts/",
+    "insights/",
+    "system/"
+  ]
+}

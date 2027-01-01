@@ -1,0 +1,67 @@
+name: CI & Auto Release
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  test:
+    name: Verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Repo Hygiene & Privacy Check
+        run: npm run hygiene
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit & Integration Tests
+        run: npm test
+      - name: Production Build Check
+        run: npm run build
+
+  release:
+    name: Package Clean Release
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate tag format & build source archive
+        id: meta
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          if ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|preview|rc)\.[0-9]+)?$'; then
+            echo "Invalid release tag format: $TAG" >&2
+            exit 1
+          fi
+          if echo "$TAG" | grep -qiE '-(alpha|beta|preview|rc)\.'; then
+            echo "is_pre=true" >> "$GITHUB_OUTPUT"
+            echo "title=Kairoden Markets ${TAG} (Early Access)" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_pre=false" >> "$GITHUB_OUTPUT"
+            echo "title=Kairoden Markets ${TAG}" >> "$GITHUB_OUTPUT"
+          fi
+          git archive --format=zip --prefix="kairoden-markets-${TAG}/" -o "kairoden-markets-${TAG}.zip" HEAD
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ steps.meta.outputs.title }}
+          prerelease: ${{ steps.meta.outputs.is_pre == 'true' }}
+          body_path: RELEASE_NOTES.md
+          files: kairoden-markets-*.zip
+          generate_release_notes: true

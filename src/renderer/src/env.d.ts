@@ -1,0 +1,44 @@
+/// <reference types="vite/client" />
+
+interface KairodenBridge {
+  apiBase: string
+  platform: string
+  info: () => Promise<{
+    apiBase: string
+    version: string
+    platform: string
+    arch: string
+    isDev: boolean
+    userData: string
+    electron: string | null
+    node: string
+  }>
+  openFile: (opts?: { title?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
+  openDirectory: (opts?: { title?: string }) => Promise<string | null>
+  saveFile: (opts?: { title?: string; defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
+  openPath: (p: string) => Promise<string>
+  showItemInFolder: (p: string) => Promise<void>
+  openExternal: (url: string) => Promise<void>
+  relaunch: () => Promise<void>
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>
+  setCloseToTray: (enabled: boolean) => Promise<boolean>
+  notify: (title: string, body?: string) => Promise<boolean>
+  getToken: () => Promise<string>
+  setToken: (token: string) => Promise<boolean>
+  minimize: () => Promise<void>
+  toggleMaximize: () => Promise<void>
+  isFullScreen: () => Promise<boolean>
+  titlebarDoubleClick: () => Promise<void>
+  onFullScreenChange: (cb: (full: boolean) => void) => () => void
+  onWindowFocusChange: (cb: (focused: boolean) => void) => () => void
+}
+
+interface Window {
+  kairoden?: KairodenBridge
+}
+
+declare module '*.vue' {
+  import type { DefineComponent } from 'vue'
+  const component: DefineComponent<Record<string, unknown>, Record<string, unknown>, unknown>
+  export default component
+}

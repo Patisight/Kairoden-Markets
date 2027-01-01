@@ -1,0 +1,35 @@
+{
+  "current_version": "0.1.0-beta.1",
+  "updated_at": "2027-01-01",
+  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json and bilingual changelogs.",
+  "issue_stats": {
+    "total_issues": 6,
+    "resolved_issues": 6,
+    "open_issues": 0,
+    "by_category": [
+      { "category": "开源通用化与隐私脱敏", "count": 2, "resolved": 2 },
+      { "category": "程序与个人数据分离", "count": 1, "resolved": 1 },
+      { "category": "合规与模型协议（MITNC-1.0）", "count": 1, "resolved": 1 },
+      { "category": "远程更新与通道隔离", "count": 1, "resolved": 1 },
+      { "category": "CI 门禁与双语文档", "count": 1, "resolved": 1 }
+    ]
+  },
+  "versions": [
+    {
+      "version": "v0.1.0-beta.1",
+      "date": "2027-01-01",
+      "title": "抢先体验首版：Kairoden Markets 开源重构",
+      "issues_fixed": 6,
+      "summary": "完成 Kairoden Markets 品牌与干净历史重构，实现程序与个人数据三级分离、MITNC-1.0 合规、合成脱敏测试夹具、通道隔离远程更新与跨平台 CI/Release 门禁。",
+      "issue_ids": ["KM-01", "KM-02", "KM-03", "KM-04", "KM-05", "KM-06"],
+      "highlights": [
+        "【KM-01】新建干净 Git 仓库历史，剥离私人数据库、私人记忆快照、旧迁移笔记与内部测试报告。",
+        "【KM-02】清理 brain_template 与测试夹具中的个人路径/标识，改用临时目录合成数据并重算 root-manifest.json。",
+        "【KM-03】实现 KAIRODEN_MARKETS_HOME → data-location.json 指针 → 系统标准用户目录分离，兼容关联旧版数据目录。",
+        "【KM-04】采用 MITNC-1.0 许可协议并移除内置 Anthropic/Claude 预设与适配器，保留通用 OpenAI 兼容协议。",
+        "【KM-05】新增 src/server/updater.ts、scripts/updater.mjs、update.bat/.sh 与关于页通道隔离更新面板。",
+        "【KM-06】补齐中英双语 README/CHANGELOG/CONTRIBUTING、COMPATIBILITY、RELEASE_NOTES、hygiene-check 与 GitHub Actions CI/Release。"
+      ]
+    }
+  ]
+}
