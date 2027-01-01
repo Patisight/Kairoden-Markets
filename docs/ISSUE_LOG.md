@@ -16,4 +16,7 @@
 | KM-10 | `v0.1.0-beta.2` | 高 | Windows 下 `better-sqlite3` 预编译包下载 `ECONNRESET` | **已解决**：`scripts/sqlite-abi.mjs` 增加重试与 `npmmirror` 镜像回退 |
 | KM-11 | `v0.1.0-beta.2` | 高 | Windows 桌面端自动发版与一键应用内升级 | **已解决**：CI 推送 `v*` 标签自动构建 `.exe` + `SHA256SUMS.txt` 发布 Release；桌面端支持进度下载、SHA-256 校验、静默 `/S` 升级并重启 |
 | KM-12 | `v0.1.0-beta.2` | 中 | 跨平台纯网页模式与更新后自动重建 | **已解决**：新增 `npm run web`、`start-web.bat` / `start-web.sh`（`cli.ts` 支持 `--open`）；`update.bat` / `update.sh` 切换标签后自动 `npm ci && npm run build` |
-| KM-13 | 规划中 | 低 | 代码签名证书、macOS `.dmg` 与法定节假日日历 | **待后续迭代**：开源暂不购买签名证书，macOS 用户优先使用纯网页模式 |
+| KM-13 | `v0.1.0-beta.3` | 高 | 软件内缺少中英文分离与双语切换 | **已解决**：新增 `src/renderer/src/i18n/zh-CN.ts`（泊见投研）与 `en-US.ts`（Kairoden Markets），登录页/侧栏/设置页一键切换，同步 Electron 菜单与托盘 |
+| KM-14 | `v0.1.0-beta.3` | 高 | 侧栏品牌裁切、顶栏挤占与经典 K 图标重构 | **已解决**：重绘 `KairodenLogo.vue` 黑金实心 K 图标，调整侧栏 `218px`/顶栏 `48px`（同步 `titleBarOverlay`），加响应式断点与慢启动提示 |
+| KM-15 | `v0.1.0-beta.3` | 中 | 双语文档分离与一致性校验门禁 | **已解决**：拆分 `COMPATIBILITY.md`/`.en.md` 与 `RELEASE_NOTES.md`/`.en.md`，新增 `docs/ISSUE_LOG.en.md`，`hygiene-check` 与测试自动拦截缺漏 |
+| KM-16 | 规划中 | 低 | 剩余深度业务子页面全量英文化、代码签名证书与 macOS `.dmg` | **待后续迭代**：开源暂不购买签名证书，macOS 用户优先使用纯网页模式 |

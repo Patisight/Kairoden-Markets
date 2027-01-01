@@ -24,6 +24,7 @@ interface KairodenBridge {
   onUpdateProgress: (cb: (data: { phase: string; received?: number; total?: number; percent?: number; message?: string }) => void) => () => void
   setAutoLaunch: (enabled: boolean) => Promise<boolean>
   setCloseToTray: (enabled: boolean) => Promise<boolean>
+  setLocale: (locale: 'zh-CN' | 'en-US') => Promise<string>
   notify: (title: string, body?: string) => Promise<boolean>
   getToken: () => Promise<string>
   setToken: (token: string) => Promise<boolean>

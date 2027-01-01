@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Database, Download, ExternalLink, FolderOpen, GitBranch, HardDrive, Info, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import KairodenLogo from '../components/ui/KairodenLogo.vue'
+import { brandName, companyName, t } from '../i18n'
 import { get, post, put } from '../api'
 import { confirmDialog, refreshSettings, state, toast } from '../store'
 import { openExternalUrl, openLocalPath } from '../utils/desktop'
@@ -42,15 +43,15 @@ const canOneClickWinInstall = computed(() => {
 })
 const dataModeLabel = computed(() => {
   const mode = updateStatus.value?.dataMode || app.value.dataMode || 'os-default'
-  if (mode === 'env') return '环境变量隔离 (env)'
-  if (mode === 'pointer') return '自定义指针目录 (pointer)'
-  return '系统标准用户目录 (os-default)'
+  if (mode === 'env') return t('about.dataModeEnv')
+  if (mode === 'pointer') return t('about.dataModePointer')
+  return t('about.dataModeDefault')
 })
 const runtimeModeLabel = computed(() => {
   if (updateStatus.value?.git?.isGitRepo) {
-    return `${isWebMode.value ? '网页模式 · ' : '源码桌面 · '}Git (${updateStatus.value.git.branch || 'detached'} @ ${updateStatus.value.git.commit || '—'})`
+    return `${isWebMode.value ? t('about.runtimeGitWeb') : t('about.runtimeGitDesktop')} (${updateStatus.value.git.branch || 'detached'} @ ${updateStatus.value.git.commit || '—'})`
   }
-  return isWebMode.value ? '纯网页模式' : 'Windows 独立安装包'
+  return isWebMode.value ? t('about.runtimeWeb') : t('about.runtimeWin')
 })
 
 const thirdPartyLicenses = [
@@ -191,21 +192,21 @@ onUnmounted(() => {
   <div>
     <div class="page-head">
       <div>
-        <div class="page-title">关于</div>
-        <div class="page-desc">Kairoden Markets · 泊见科技（Patisight）Kairoden AI 应用系列</div>
+        <div class="page-title">{{ t('nav.about') }}</div>
+        <div class="page-desc">{{ t('about.subtitle') }}</div>
       </div>
       <div class="page-actions">
         <button type="button" class="btn" :disabled="checking || downloading" @click="checkUpdate">
-          <RefreshCw :size="14" :class="{ spin: checking }" /> {{ checking ? '检查中…' : '检查远程更新' }}
+          <RefreshCw :size="14" :class="{ spin: checking }" /> {{ checking ? t('about.checking') : t('about.checkUpdate') }}
         </button>
       </div>
     </div>
 
     <div class="about-hero">
-      <KairodenLogo :size="52" />
+      <KairodenLogo :size="56" />
       <div>
-        <div class="about-name">Kairoden Markets <span class="badge accent num">v{{ version }}</span></div>
-        <div class="about-sub">软件与个人数据严格分离 · 开源协议 MITNC-1.0 · 本地优先的自主投资认知终端。</div>
+        <div class="about-name">{{ brandName }} <span class="badge accent num">v{{ version }}</span></div>
+        <div class="about-sub">{{ companyName }} · {{ t('about.dataNotice') }}</div>
       </div>
     </div>
 
@@ -369,7 +370,7 @@ onUnmounted(() => {
       <button v-if="isAdmin" type="button" class="btn btn-sm" @click="router.push('/admin')">审计日志</button>
     </div>
 
-    <div class="tiny faint mt16 center">Kairoden Markets · v{{ version }} · 泊见科技（Patisight）Kairoden 系列</div>
+    <div class="tiny faint mt16 center">{{ brandName }} · v{{ version }} · {{ companyName }}</div>
 
     <Modal :open="licensesOpen" title="第三方开源许可摘要" @close="licensesOpen = false">
       <div class="table-wrap">

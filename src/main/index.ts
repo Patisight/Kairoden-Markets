@@ -32,6 +32,22 @@ const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'utf8')
 
 const isDev = !app.isPackaged
 const appVersion = app.getVersion()
+type AppLocale = 'zh-CN' | 'en-US'
+let currentLocale: AppLocale = 'zh-CN'
+
+function normalizeAppLocale(raw: unknown): AppLocale {
+  return String(raw || '').trim().toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
+}
+
+function appBrandName(loc: AppLocale = currentLocale): string {
+  return loc === 'en-US' ? 'Kairoden Markets' : '泊见投研'
+}
+
+function trayCopy(loc: AppLocale = currentLocale) {
+  return loc === 'en-US'
+    ? { open: 'Open Kairoden Markets', heartbeat: 'Run Heartbeat', quit: 'Quit', edit: 'Edit', view: 'View', window: 'Window' }
+    : { open: '打开 泊见投研', heartbeat: '立即心跳', quit: '退出', edit: '编辑', view: '视图', window: '窗口' }
+}
 
 function stateFile(): string {
   return path.join(app.getPath('userData'), 'window-state.json')
@@ -201,19 +217,20 @@ function applyPendingRestore(): void {
   }
 }
 
-function createTray(): void {  if (tray) return
-  tray = new Tray(trayIcon())
-  tray.setToolTip('Kairoden Markets')
+function updateTrayMenu(): void {
+  if (!tray) return
+  const c = trayCopy(currentLocale)
+  tray.setToolTip(appBrandName(currentLocale))
   const menu = Menu.buildFromTemplate([
     {
-      label: '打开 Kairoden Markets',
+      label: c.open,
       click: () => {
         mainWindow?.show()
         mainWindow?.focus()
       }
     },
     {
-      label: '立即心跳',
+      label: c.heartbeat,
       click: () => {
         const userId = (running?.ctx.store.db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get() as { id: number } | undefined)?.id
         if (userId) {
@@ -225,7 +242,7 @@ function createTray(): void {  if (tray) return
     },
     { type: 'separator' },
     {
-      label: '退出',
+      label: c.quit,
       click: () => {
         quitting = true
         app.quit()
@@ -233,6 +250,15 @@ function createTray(): void {  if (tray) return
     }
   ])
   tray.setContextMenu(menu)
+}
+
+function createTray(): void {
+  if (tray) {
+    updateTrayMenu()
+    return
+  }
+  tray = new Tray(trayIcon())
+  updateTrayMenu()
   tray.on('click', () => {
     mainWindow?.show()
     mainWindow?.focus()
@@ -347,12 +373,13 @@ function createWindow(apiBase: string): void {
     minWidth: 1180,
     minHeight: 720,
     show: false,
-    backgroundColor: '#080a0e',
+    title: appBrandName(currentLocale),
+    backgroundColor: '#0c0f14',
     hasShadow: true,
     ...(isMac
       ? {
           titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 14, y: 13 },
+          trafficLightPosition: { x: 14, y: 14 },
           vibrancy: 'under-window' as const,
           visualEffectState: 'followWindow' as const
         }
@@ -361,7 +388,7 @@ function createWindow(apiBase: string): void {
           titleBarOverlay: {
             color: '#0c0f14',
             symbolColor: '#c3c1ba',
-            height: 45
+            height: 48
           },
           icon: path.join(
             fs.existsSync(path.join(process.resourcesPath, 'icon.ico'))
@@ -383,7 +410,10 @@ function createWindow(apiBase: string): void {
     }
   })
   mainWindow = win
-  win.once('ready-to-show', () => {
+  let shown = false
+  const revealWindow = (): void => {
+    if (shown || win.isDestroyed()) return
+    shown = true
     const startMinimized = running?.ctx.store.getSetting<boolean>('app.startMinimized', false)
     if (startMinimized) return
     if (isMac) {
@@ -409,7 +439,13 @@ function createWindow(apiBase: string): void {
     } else {
       win.show()
     }
+  }
+  const showFallback = setTimeout(revealWindow, 4500)
+  win.once('ready-to-show', () => {
+    clearTimeout(showFallback)
+    revealWindow()
   })
+  win.once('closed', () => clearTimeout(showFallback))
   win.on('enter-full-screen', () => sendWindowState('window:fullscreen', true))
   win.on('leave-full-screen', () => sendWindowState('window:fullscreen', false))
   win.on('focus', () => sendWindowState('window:focus', true))
@@ -473,9 +509,10 @@ function createWindow(apiBase: string): void {
 }
 
 function buildMenu(): void {
+  const c = trayCopy(currentLocale)
   const template: Electron.MenuItemConstructorOptions[] = [
     {
-      label: 'Kairoden Markets',
+      label: appBrandName(currentLocale),
       submenu: [
         { role: 'about' },
         { type: 'separator' },
@@ -487,7 +524,7 @@ function buildMenu(): void {
       ]
     },
     {
-      label: '编辑',
+      label: c.edit,
       submenu: [
         { role: 'undo' },
         { role: 'redo' },
@@ -499,7 +536,7 @@ function buildMenu(): void {
       ]
     },
     {
-      label: '视图',
+      label: c.view,
       submenu: [
         { role: 'reload' },
         ...(isDev ? [{ role: 'toggleDevTools' as const }] : []),
@@ -512,7 +549,7 @@ function buildMenu(): void {
       ]
     },
     {
-      label: '窗口',
+      label: c.window,
       submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'front' }]
     }
   ]
@@ -726,6 +763,13 @@ function registerIpc(apiBase: string, dataRoot: string): void {
     running?.ctx.store.setSetting('app.closeToTray', !!enabled)
     return !!enabled
   })
+  ipcMain.handle('app:set-locale', (_e, rawLocale: string) => {
+    currentLocale = normalizeAppLocale(rawLocale)
+    running?.ctx.store.setSetting('ui.locale', currentLocale)
+    buildMenu()
+    updateTrayMenu()
+    return currentLocale
+  })
   ipcMain.handle('app:notify', (_e, input: { title?: string; body?: string }) => {
     if (!Notification.isSupported()) return false
     try {
@@ -848,6 +892,7 @@ if (!gotLock) {
       }
     })
     const apiBase = running.url
+    currentLocale = normalizeAppLocale(running.ctx.store.getSetting<string>('ui.locale', 'zh-CN'))
     registerIpc(apiBase, dataRoot)
     buildMenu()
     createTray()

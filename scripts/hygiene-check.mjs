@@ -55,6 +55,30 @@ for (const rel of tracked) {
   }
 }
 
+// Bilingual parity check for root Markdown docs (keep ZH and EN separated & paired)
+const rootDocs = tracked.filter((rel) => /^[^/]+\.md$/i.test(rel) && !/\.en\.md$/i.test(rel))
+for (const doc of rootDocs) {
+  const enDoc = doc.replace(/\.md$/i, '.en.md')
+  if (!tracked.includes(enDoc)) {
+    errors.push(`MISSING BILINGUAL DOC: ${doc} requires ${enDoc}`)
+  }
+}
+
+// i18n dictionary key parity check (zh-CN.ts vs en-US.ts)
+const zhPath = path.join(ROOT, 'src/renderer/src/i18n/zh-CN.ts')
+const enPath = path.join(ROOT, 'src/renderer/src/i18n/en-US.ts')
+if (fs.existsSync(zhPath) && fs.existsSync(enPath)) {
+  const extractKeys = (src) => new Set([...src.matchAll(/^\s*'([^']+)'\s*:/gm)].map((m) => m[1]))
+  const zhKeys = extractKeys(fs.readFileSync(zhPath, 'utf8'))
+  const enKeys = extractKeys(fs.readFileSync(enPath, 'utf8'))
+  for (const k of zhKeys) {
+    if (!enKeys.has(k)) errors.push(`MISSING EN I18N KEY: ${k}`)
+  }
+  for (const k of enKeys) {
+    if (!zhKeys.has(k)) errors.push(`MISSING ZH I18N KEY: ${k}`)
+  }
+}
+
 if (errors.length) {
   console.error('Hygiene check FAILED:')
   for (const e of errors) console.error('  -', e)

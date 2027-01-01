@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, Check, Database, HardDrive, KeyRound, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import KairodenLogo from '../components/ui/KairodenLogo.vue'
-import { login, setup, toast } from '../store'
+import { brandName, companyName, locale, t } from '../i18n'
+import { login, setAppLocale, setup, toast } from '../store'
 
 const props = defineProps<{ setupRequired: boolean; bootError?: string; authStatus?: Record<string, unknown> | null }>()
 
@@ -41,7 +42,7 @@ async function doLogin(): Promise<void> {
   if (loading.value) return
   error.value = ''
   if (!loginForm.value.username.trim() || !loginForm.value.password) {
-    error.value = '请输入用户名和密码'
+    error.value = t('auth.login.errEmpty')
     return
   }
   loading.value = true
@@ -54,23 +55,28 @@ async function doLogin(): Promise<void> {
   }
 }
 
+function switchLocale(next: 'zh-CN' | 'en-US'): void {
+  if (locale.value === next) return
+  void setAppLocale(next)
+}
+
 function nextStep(): void {
   error.value = ''
   if (step.value === 1) {
     if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(form.value.username.trim())) {
-      error.value = '用户名需为 3–32 位字母、数字、下划线、点号或连字符（如 investor_01、test.01-qa）'
+      error.value = t('auth.setup.errUsername')
       return
     }
     if (!form.value.displayName.trim()) {
-      error.value = '请输入显示名称'
+      error.value = t('auth.setup.errDisplayName')
       return
     }
     if (form.value.password.length < 6) {
-      error.value = '密码至少 6 位'
+      error.value = t('auth.setup.errPasswordLen')
       return
     }
     if (form.value.password !== form.value.confirm) {
-      error.value = '两次输入的密码不一致'
+      error.value = t('auth.setup.errPasswordMatch')
       return
     }
     step.value = 2
@@ -116,36 +122,46 @@ function onTitlebarDblClick(): void {
 <template>
   <div class="auth-screen">
     <div class="mac-auth-drag-bar" @dblclick="onTitlebarDblClick"></div>
+    <div class="auth-lang-bar">
+      <div class="lang-switch" role="group" :aria-label="t('nav.switchLang')">
+        <button type="button" class="lang-btn" :class="{ on: locale === 'zh-CN' }" @click="switchLocale('zh-CN')">
+          {{ t('common.langZh') }}
+        </button>
+        <button type="button" class="lang-btn" :class="{ on: locale === 'en-US' }" @click="switchLocale('en-US')">
+          {{ t('common.langEn') }}
+        </button>
+      </div>
+    </div>
     <section class="auth-aside">
       <div class="auth-brand">
-        <KairodenLogo :size="44" />
+        <KairodenLogo :size="48" />
         <div>
-          <div class="auth-brand-name">Kairoden Markets</div>
-          <div class="auth-brand-sub">PATISIGHT · LOCAL FIRST</div>
+          <div class="auth-brand-name">{{ brandName }}</div>
+          <div class="auth-brand-sub">{{ companyName }} · {{ t('brand.tagline') }}</div>
         </div>
       </div>
 
-      <div class="auth-headline">软件是工作台，<br /><em>记忆</em>是可以带走的资产。</div>
+      <div class="auth-headline">{{ t('auth.headlineLine1') }}<br /><em>{{ t('auth.headlineEm') }}</em>{{ t('auth.headlineLine2') }}</div>
       <div class="auth-sub">
-        行情、持仓、交易、研究、资讯、日记与可迁移的 AI 认知档案，合成为一个本地优先的个人投资认知终端。
+        {{ t('auth.sub') }}
       </div>
 
       <div class="auth-points">
         <div class="auth-point">
-          <b>本地优先</b>
-          <span>数据库与记忆文档均保存在本机，不上传云端，不锁定数据。</span>
+          <b>{{ t('auth.point1.title') }}</b>
+          <span>{{ t('auth.point1.desc') }}</span>
         </div>
         <div class="auth-point">
-          <b>账本可复核</b>
-          <span>成交流水是唯一事实源，持仓、现金与盈亏由流水实时重算。</span>
+          <b>{{ t('auth.point2.title') }}</b>
+          <span>{{ t('auth.point2.desc') }}</span>
         </div>
         <div class="auth-point">
-          <b>记忆可迁移</b>
-          <span>记忆档案基于通用 Markdown 格式，支持导出、合并与随时回滚。</span>
+          <b>{{ t('auth.point3.title') }}</b>
+          <span>{{ t('auth.point3.desc') }}</span>
         </div>
         <div class="auth-point">
-          <b>真实资金边界</b>
-          <span>仅操作模拟盘；真实账户只记录、只读，永不自动下单。</span>
+          <b>{{ t('auth.point4.title') }}</b>
+          <span>{{ t('auth.point4.desc') }}</span>
         </div>
       </div>
     </section>
@@ -153,36 +169,36 @@ function onTitlebarDblClick(): void {
     <section class="auth-main">
       <div v-if="!setupResult" class="auth-card">
         <template v-if="mode === 'login'">
-          <div class="auth-title">登录</div>
-          <div class="auth-desc">使用本地账户进入 Kairoden Markets，所有数据仅保存在本机。</div>
+          <div class="auth-title">{{ t('auth.login.title') }}</div>
+          <div class="auth-desc">{{ t('auth.login.desc') }}</div>
           <form class="auth-form" @submit.prevent="doLogin">
             <div class="field">
-              <span class="field-label">用户名</span>
-              <input v-model="loginForm.username" class="input" autocomplete="username" placeholder="请输入用户名" />
+              <span class="field-label">{{ t('auth.login.username') }}</span>
+              <input v-model="loginForm.username" class="input" autocomplete="username" :placeholder="t('auth.login.usernamePlaceholder')" />
             </div>
             <div class="field">
-              <span class="field-label">密码</span>
-              <input v-model="loginForm.password" class="input" type="password" autocomplete="current-password" placeholder="请输入密码" />
+              <span class="field-label">{{ t('auth.login.password') }}</span>
+              <input v-model="loginForm.password" class="input" type="password" autocomplete="current-password" :placeholder="t('auth.login.passwordPlaceholder')" />
             </div>
-            <label class="check"><input v-model="remember" type="checkbox" /> 保持登录，下次打开自动进入</label>
+            <label class="check"><input v-model="remember" type="checkbox" /> {{ t('auth.login.remember') }}</label>
             <div v-if="error || bootError" class="auth-error">{{ error || bootError }}</div>
             <button class="btn btn-primary btn-block" type="submit" :disabled="loading">
               <span v-if="loading" class="spinner" style="border-top-color: var(--on-accent)"></span>
-              <template v-else>进入终端 <ArrowRight :size="15" /></template>
+              <template v-else>{{ t('auth.login.submit') }} <ArrowRight :size="15" /></template>
             </button>
           </form>
           <div class="auth-foot">
-            本地服务仅监听本机回环地址，密码采用加盐不可逆哈希存储，不保存明文。<br />
-            忘记密码时，请先备份数据库目录后再重新初始化。
+            {{ t('auth.login.foot1') }}<br />
+            {{ t('auth.login.foot2') }}
           </div>
         </template>
 
         <template v-else>
           <div class="row" style="justify-content: space-between; align-items: baseline">
-            <div class="auth-title">初始化</div>
-            <span class="tiny faint num">第 {{ step }} / 3 步</span>
+            <div class="auth-title">{{ t('auth.setup.title') }}</div>
+            <span class="tiny faint num">{{ step }} / 3</span>
           </div>
-          <div class="auth-desc">创建本机管理员账户，并选择初始数据方案。</div>
+          <div class="auth-desc">{{ t('auth.setup.desc') }}</div>
           <div class="steps" aria-hidden="true">
             <div class="step" :class="{ on: step >= 1 }"></div>
             <div class="step" :class="{ on: step >= 2 }"></div>
@@ -191,23 +207,23 @@ function onTitlebarDblClick(): void {
 
           <form v-if="step === 1" class="auth-form" @submit.prevent="nextStep">
             <div class="field">
-              <span class="field-label">管理员用户名</span>
-              <input v-model="form.username" class="input" autocomplete="username" placeholder="例如 admin" />
+              <span class="field-label">{{ t('auth.login.username') }}</span>
+              <input v-model="form.username" class="input" autocomplete="username" placeholder="admin" />
             </div>
             <div class="field">
-              <span class="field-label">显示名称</span>
-              <input v-model="form.displayName" class="input" placeholder="你的称呼" />
+              <span class="field-label">{{ t('auth.setup.displayName') }}</span>
+              <input v-model="form.displayName" class="input" :placeholder="t('auth.setup.displayNamePlaceholder')" />
             </div>
             <div class="field">
-              <span class="field-label">密码（至少 6 位）</span>
-              <input v-model="form.password" class="input" type="password" autocomplete="new-password" placeholder="至少 6 位字符" />
+              <span class="field-label">{{ t('auth.login.password') }}</span>
+              <input v-model="form.password" class="input" type="password" autocomplete="new-password" :placeholder="t('auth.login.passwordPlaceholder')" />
             </div>
             <div class="field">
-              <span class="field-label">确认密码</span>
-              <input v-model="form.confirm" class="input" type="password" autocomplete="new-password" placeholder="再次输入密码" />
+              <span class="field-label">{{ t('auth.setup.confirmPassword') }}</span>
+              <input v-model="form.confirm" class="input" type="password" autocomplete="new-password" :placeholder="t('auth.setup.confirmPasswordPlaceholder')" />
             </div>
             <div v-if="error" class="auth-error">{{ error }}</div>
-            <button type="submit" class="btn btn-primary btn-block">下一步 <ArrowRight :size="15" /></button>
+            <button type="submit" class="btn btn-primary btn-block">{{ t('auth.setup.next') }} <ArrowRight :size="15" /></button>
           </form>
 
           <div v-else-if="step === 2" class="auth-form">

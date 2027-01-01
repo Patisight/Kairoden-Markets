@@ -4,6 +4,13 @@
 
 结构化版本与问题台账见 [ISSUES_AND_VERSIONS.json](ISSUES_AND_VERSIONS.json)，详细问题清单见 [docs/ISSUE_LOG.md](docs/ISSUE_LOG.md)。
 
+## [v0.1.0-beta.3] - 2027-01-01（抢先体验版）
+
+### 新增与优化
+- **内置中英文彻底分离与实时切换（`KM-13`）**：新增 `src/renderer/src/i18n/zh-CN.ts`（品牌：**泊见投研** / **泊见科技**）与 `src/renderer/src/i18n/en-US.ts`（品牌：**Kairoden Markets** / **Patisight**），支持登录页、侧栏底部与设置页一键切换，同步更新 Electron 菜单、系统托盘与页面标题。
+- **经典 K 图标升级与防挤占 UI（`KM-14`）**：升级 `KairodenLogo.vue` 对齐桌面端黑金 K + 折线圆点图标；加宽侧栏（`218px`）与顶栏（`48px`，同步 `titleBarOverlay`），修复品牌名换行裁切与顶栏挤占，增加冷启动慢加载提示与窗口显现兜底。
+- **双语文档分离与门禁（`KM-15`）**：拆分 `COMPATIBILITY.md`/`.en.md` 与 `RELEASE_NOTES.md`/`.en.md`，并在 `scripts/hygiene-check.mjs` 及测试中加入双语文件配对与 `i18n` 键集合一致性校验。
+
 ## [v0.1.0-beta.2] - 2027-01-01（抢先体验版）
 
 ### 新增

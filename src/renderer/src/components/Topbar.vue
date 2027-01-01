@@ -2,9 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Cpu, PanelLeftOpen, Search } from 'lucide-vue-next'
+import { locale, t } from '../i18n'
 import { state, toggleSidebar } from '../store'
 import { isProviderReady, modShortcut } from '../utils/desktop'
-import { countdown, fmtIndex, fmtPct, pnlClass } from '../utils/format'
+import { fmtIndex, fmtPct, pnlClass } from '../utils/format'
 
 defineProps<{ title: string }>()
 const router = useRouter()
@@ -38,27 +39,47 @@ const heartbeat = computed(() => (state.overview?.heartbeat || state.settings?.h
 const rhythmRunning = computed(() => !!heartbeat.value.running)
 const rhythmEnabled = computed(() => !!(state.overview?.heartbeat?.enabled ?? state.settings?.heartbeat?.enabled))
 
+function shortCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (locale.value === 'en-US') {
+    if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`
+    if (h > 0) return `${h}h ${m}m`
+    return `${m}m`
+  }
+  if (h >= 24) return `${Math.floor(h / 24)}天${h % 24}时`
+  if (h > 0) return `${h}时${m}分`
+  return `${m}分`
+}
+
 const nextLabel = computed(() => {
   void now.value
-  if (!rhythmEnabled.value) return '未启用'
+  if (!rhythmEnabled.value) return t('topbar.rhythmPaused')
   const at = heartbeat.value.nextWakeAt ? new Date(String(heartbeat.value.nextWakeAt)).getTime() : 0
-  if (!at) return '未安排'
-  return countdown(Math.round((at - Date.now()) / 1000))
+  if (!at) return t('topbar.rhythmUnscheduled')
+  return shortCountdown(Math.round((at - Date.now()) / 1000))
+})
+const marketLabel = computed(() => {
+  if (typeof market.value.open === 'boolean') {
+    return market.value.open ? t('topbar.marketOpen') : t('topbar.marketClosed')
+  }
+  return String(market.value.label || '—')
 })
 const rhythmStatus = computed(() => {
-  if (rhythmRunning.value) return '执行中'
-  if (!rhythmEnabled.value) return '节律已暂停'
-  return `节律已开启 · ${nextLabel.value}`
+  if (rhythmRunning.value) return t('topbar.rhythmRunning')
+  if (!rhythmEnabled.value) return t('topbar.rhythmPaused')
+  return `${t('topbar.rhythmActive')} · ${nextLabel.value}`
 })
 const rhythmTitle = computed(() => {
-  if (rhythmRunning.value) return 'Kairoden自主节律正在执行 · 点击进入驾驶舱'
-  if (!rhythmEnabled.value) return '自主节律已暂停 · 点击进入驾驶舱开启'
-  return `下一次自主唤醒 ${nextLabel.value} · 点击进入驾驶舱`
+  if (rhythmRunning.value) return t('topbar.rhythmTooltipRunning')
+  if (!rhythmEnabled.value) return t('topbar.rhythmTooltipPaused')
+  return t('topbar.rhythmTooltipNext', { time: nextLabel.value })
 })
 const providerTitle = computed(() => {
-  if (!provider.value) return '点击前往设置配置模型'
-  if (!providerOk.value) return `${provider.value.name || '当前模型'} 缺少 API Key · 点击前往设置`
-  return `${provider.value.name || '模型'} · ${provider.value.baseUrl || ''}`
+  if (!provider.value) return t('topbar.modelSetupTooltip')
+  if (!providerOk.value) return t('topbar.modelNoKeyTooltip', { name: provider.value.name || 'Model' })
+  return `${provider.value.name || 'Model'} · ${provider.value.baseUrl || ''}`
 })
 function onTitlebarDblClick(): void {
   void window.kairoden?.titlebarDoubleClick?.()
@@ -71,37 +92,37 @@ function onTitlebarDblClick(): void {
       v-if="state.sidebarCollapsed"
       type="button"
       class="icon-btn topbar-expand-btn"
-      :title="`展开侧栏 (${modShortcut('\\')})`"
-      aria-label="展开侧栏"
+      :title="`${t('nav.expandSidebar')} (${modShortcut('\\')})`"
+      :aria-label="t('nav.expandSidebar')"
       @click="toggleSidebar"
     >
       <PanelLeftOpen :size="15" />
     </button>
-    <div class="topbar-title" @dblclick="onTitlebarDblClick">{{ title }}</div>
+    <div class="topbar-title ellipsis" @dblclick="onTitlebarDblClick">{{ title }}</div>
 
-    <button type="button" class="search-trigger" :title="`打开命令面板 (${modShortcut('K')})`" @click="state.searchOpen = true">
+    <button type="button" class="search-trigger" :title="`${t('topbar.searchTooltip')} (${modShortcut('K')})`" @click="state.searchOpen = true">
       <Search :size="14" />
-      <span class="search-trigger-text">搜索标的 / 跳转工作区</span>
+      <span class="search-trigger-text">{{ t('topbar.searchPlaceholder') }}</span>
       <span class="kbd">{{ modShortcut('K') }}</span>
     </button>
 
-    <div class="topbar-status" :title="String(market.beijingTime || '')">
+    <div class="topbar-status topbar-market-pill" :title="String(market.beijingTime || '')">
       <i class="dot" :class="market.open ? '' : 'amber'" aria-hidden="true"></i>
-      <span class="topbar-market">{{ market.label || '—' }}</span>
-      <span v-if="sh" class="num" :class="pnlClass(sh.changePct)">
-        {{ sh.name }} {{ fmtIndex(sh.price) }} {{ fmtPct(sh.changePct) }}
+      <span class="topbar-market">{{ marketLabel }}</span>
+      <span v-if="sh" class="num topbar-index-detail" :class="pnlClass(sh.changePct)">
+        {{ fmtIndex(sh.price) }} {{ fmtPct(sh.changePct) }}
       </span>
     </div>
 
     <button
       type="button"
-      class="topbar-status"
+      class="topbar-status topbar-model-pill"
       :class="{ clickable: !providerOk }"
       :title="providerTitle"
       @click="router.push('/settings')"
     >
       <Cpu :size="13" />
-      <span class="ellipsis" style="max-width: 150px">{{ provider?.model || '未配置模型 · 去设置' }}</span>
+      <span class="ellipsis topbar-model-text">{{ provider?.model || t('topbar.modelUnset') }}</span>
     </button>
 
     <button
@@ -112,7 +133,6 @@ function onTitlebarDblClick(): void {
       @click="router.push('/cockpit')"
     >
       <span class="rhythm-pill-dot" aria-hidden="true"></span>
-      <span class="rhythm-pill-label">自主节律</span>
       <span class="rhythm-pill-text num">{{ rhythmStatus }}</span>
     </button>
   </header>

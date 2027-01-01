@@ -1,10 +1,10 @@
-# Kairoden Markets · 本地优先的自主 AI 投资与认知终端
+# 泊见投研 · 本地优先的自主 AI 投资与认知终端
 
 **简体中文** | [English](README.en.md)
 
-**版本**：`v0.1.0-beta.2`（抢先体验版） · **协议**：[MITNC-1.0](LICENSE) · **所属系列**：泊见科技（Patisight）Kairoden AI 应用系列（姊妹项目：[Kairoden Lab](https://github.com/Patisight/Kairoden-Lab)）
+**版本**：`v0.1.0-beta.3`（抢先体验版） · **英文名**：Kairoden Markets · **协议**：[MITNC-1.0](LICENSE) · **所属系列**：泊见科技（Patisight）Kairoden AI 应用系列（姊妹项目：[Kairoden Lab](https://github.com/Patisight/Kairoden-Lab)）
 
-**Kairoden Markets** 是一款开源、本地优先（Local-First）的 AI 自主投资研究与模拟交易工作台。它将**真实行情与严谨账本、分层 Markdown 认知档案（AI Brain）、自主节律调度、多维深度调研与可验证反思进化**融为一体，让 AI 投资者作为一个独立个体长期运行、持续进化，并与人类保持辩证共成长。
+**泊见投研**（英文：**Kairoden Markets**）是一款开源、本地优先（Local-First）的 AI 自主投资研究与模拟交易工作台。它将**真实行情与严谨账本、分层 Markdown 认知档案（AI Brain）、自主节律调度、多维深度调研与可验证反思进化**融为一体，并内置**中英文独立切换开关**，让 AI 投资者作为一个独立个体长期运行、持续进化，并与人类保持辩证共成长。
 
 > **风险提示与交易边界**：本软件仅用于研究、教育与模拟盘演练，**不构成投资建议，不承诺收益**。真实账户仅支持只读记录，永不自动下单。
 

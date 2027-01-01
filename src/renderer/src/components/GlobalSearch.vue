@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { get } from '../api'
+import { brandName, t } from '../i18n'
 import { pushOverlay, removeOverlay, state } from '../store'
 
 interface QuickCommand {
@@ -45,24 +46,24 @@ interface ResultEntry {
 
 type FlatEntry = { kind: 'command'; data: QuickCommand } | ResultEntry
 
-const QUICK: QuickCommand[] = [
-  { key: 'cockpit', group: 'workspace', label: '驾驶舱', desc: '账户总览与自主运行状态', breadcrumb: '驾驶舱', to: '/cockpit', icon: Activity, keywords: '生命 总览 dashboard 首页 cockpit' },
-  { key: 'agent', group: 'workspace', label: 'Kairoden对话', desc: '投资分析、红队校验与工具执行', breadcrumb: 'Kairoden对话', to: '/agent', icon: Sparkles, keywords: 'ai 助手 聊天 agent 工作台' },
-  { key: 'positions', group: 'workspace', label: '持仓明细', desc: 'AI 与实盘持仓、仓位与盈亏', breadcrumb: '资产组合 › 持仓明细', to: '/positions', icon: Briefcase, keywords: '资产 仓位 账户 position' },
-  { key: 'performance', group: 'workspace', label: '收益分析', desc: 'AI 与实盘净值、回撤与归因对比', breadcrumb: '资产组合 › 收益分析', to: { path: '/performance', query: { view: 'compare' } }, icon: TrendingUp, keywords: '对比 收益 归因 performance twr alpha 净值' },
-  { key: 'trades', group: 'workspace', label: '交易流水', desc: '成交记录录入、筛选与导入导出', breadcrumb: '资产组合 › 交易流水', to: '/trades', icon: ArrowLeftRight, keywords: '交易 成交 买卖 trade 流水 录入' },
-  { key: 'chart', group: 'workspace', label: 'K线研判', desc: '多周期行情、技术指标与研报叠加', breadcrumb: '行情研判 › K线研判', to: '/chart', icon: CandlestickChart, keywords: '行情 k线 图表 chart 个股' },
-  { key: 'watchlist', group: 'workspace', label: '自选池', desc: '分组管理关注标的与快速研判', breadcrumb: '行情研判 › 自选池', to: '/watchlist', icon: Star, keywords: '自选 关注 股票 watch' },
-  { key: 'research', group: 'workspace', label: '深度研报', desc: '研报库、评级观点与草稿管理', breadcrumb: '投研情报 › 深度研报', to: '/research', icon: FileText, keywords: '研究 研报 草稿 research' },
-  { key: 'evaluations', group: 'workspace', label: '五步评估', desc: '系统化五步复核框架与评分', breadcrumb: '投研情报 › 五步评估', to: '/evaluations', icon: BadgeCheck, keywords: '评价 评估 复核 五步 evaluation' },
-  { key: 'intel', group: 'workspace', label: '信号与资讯', desc: '分级交易信号与实时市场资讯', breadcrumb: '投研情报 › 信号与资讯', to: '/intel', icon: Radar, keywords: '资讯 信号 雷达 intel 新闻 a级' },
-  { key: 'diary', group: 'workspace', label: '成长日记', desc: '每日盘前计划与收盘复盘记录', breadcrumb: '认知与节律 › 成长日记', to: '/diary', icon: NotebookPen, keywords: '日记 复盘 diary 成长' },
-  { key: 'heartbeat', group: 'workspace', label: '自主节律', desc: '唤醒调度、静默时段与运行记录', breadcrumb: '认知与节律 › 自主节律', to: '/heartbeat', icon: HeartPulse, keywords: '节律 调度 巡检 heartbeat 仿生' },
-  { key: 'brain', group: 'workspace', label: '认知档案', desc: '知识图谱、演进复盘与迁移备份', breadcrumb: '认知与节律 › 认知档案', to: '/brain', icon: Brain, keywords: '记忆 知识库 vault brain 双链 认知 档案 图谱' },
-  { key: 'settings', group: 'action', label: '设置', desc: '模型服务、数据源、界面主题与存储', breadcrumb: '系统 › 设置', to: '/settings', icon: Settings, keywords: '设置 模型 系统 settings 配置 主题' },
-  { key: 'admin', group: 'action', label: '用户管理', desc: '账户与权限管理', breadcrumb: '系统 › 用户管理', to: '/admin', icon: Users, keywords: '用户 权限 管理员 admin', adminOnly: true },
-  { key: 'about', group: 'action', label: '关于 Kairoden Markets', desc: '版本信息、环境诊断与远程更新', breadcrumb: '系统 › 关于', to: '/about', icon: Info, keywords: '关于 版本 about 诊断 更新' }
-]
+const QUICK = computed<QuickCommand[]>(() => [
+  { key: 'cockpit', group: 'workspace', label: t('nav.cockpit'), desc: t('cockpit.heroTitle'), breadcrumb: t('nav.cockpit'), to: '/cockpit', icon: Activity, keywords: '生命 总览 dashboard 首页 cockpit' },
+  { key: 'agent', group: 'workspace', label: t('nav.agent'), desc: t('cockpit.askBtn'), breadcrumb: t('nav.agent'), to: '/agent', icon: Sparkles, keywords: 'ai 助手 聊天 agent chat' },
+  { key: 'positions', group: 'workspace', label: t('tab.positions'), desc: t('nav.portfolio'), breadcrumb: `${t('nav.portfolio')} › ${t('tab.positions')}`, to: '/positions', icon: Briefcase, keywords: '资产 仓位 账户 position portfolio' },
+  { key: 'performance', group: 'workspace', label: t('tab.performance'), desc: t('nav.portfolio'), breadcrumb: `${t('nav.portfolio')} › ${t('tab.performance')}`, to: { path: '/performance', query: { view: 'compare' } }, icon: TrendingUp, keywords: '对比 收益 归因 performance twr alpha' },
+  { key: 'trades', group: 'workspace', label: t('tab.trades'), desc: t('nav.portfolio'), breadcrumb: `${t('nav.portfolio')} › ${t('tab.trades')}`, to: '/trades', icon: ArrowLeftRight, keywords: '交易 成交 买卖 trade' },
+  { key: 'chart', group: 'workspace', label: t('tab.chart'), desc: t('nav.market'), breadcrumb: `${t('nav.market')} › ${t('tab.chart')}`, to: '/chart', icon: CandlestickChart, keywords: '行情 k线 图表 chart' },
+  { key: 'watchlist', group: 'workspace', label: t('tab.watchlist'), desc: t('nav.market'), breadcrumb: `${t('nav.market')} › ${t('tab.watchlist')}`, to: '/watchlist', icon: Star, keywords: '自选 关注 股票 watch watchlist' },
+  { key: 'research', group: 'workspace', label: t('tab.research'), desc: t('nav.research'), breadcrumb: `${t('nav.research')} › ${t('tab.research')}`, to: '/research', icon: FileText, keywords: '研究 研报 草稿 research report' },
+  { key: 'evaluations', group: 'workspace', label: t('tab.evaluations'), desc: t('nav.research'), breadcrumb: `${t('nav.research')} › ${t('tab.evaluations')}`, to: '/evaluations', icon: BadgeCheck, keywords: '评价 评估 复核 五步 evaluation' },
+  { key: 'intel', group: 'workspace', label: t('tab.intel'), desc: t('nav.research'), breadcrumb: `${t('nav.research')} › ${t('tab.intel')}`, to: '/intel', icon: Radar, keywords: '资讯 信号 雷达 intel news' },
+  { key: 'diary', group: 'workspace', label: t('tab.diary'), desc: t('nav.mind'), breadcrumb: `${t('nav.mind')} › ${t('tab.diary')}`, to: '/diary', icon: NotebookPen, keywords: '日记 复盘 diary journal' },
+  { key: 'heartbeat', group: 'workspace', label: t('tab.heartbeat'), desc: t('nav.mind'), breadcrumb: `${t('nav.mind')} › ${t('tab.heartbeat')}`, to: '/heartbeat', icon: HeartPulse, keywords: '节律 调度 巡检 heartbeat rhythm' },
+  { key: 'brain', group: 'workspace', label: t('tab.brainBrowse'), desc: t('nav.mind'), breadcrumb: `${t('nav.mind')} › ${t('tab.brainBrowse')}`, to: '/brain', icon: Brain, keywords: '记忆 知识库 vault brain' },
+  { key: 'settings', group: 'action', label: t('nav.settings'), desc: t('settings.appearance.title'), breadcrumb: t('nav.settings'), to: '/settings', icon: Settings, keywords: '设置 模型 系统 settings language' },
+  { key: 'admin', group: 'action', label: t('nav.admin'), desc: t('admin.desc'), breadcrumb: t('nav.admin'), to: '/admin', icon: Users, keywords: '用户 权限 管理员 admin', adminOnly: true },
+  { key: 'about', group: 'action', label: `${t('nav.about')} ${brandName.value}`, desc: t('about.updateTitle'), breadcrumb: t('nav.about'), to: '/about', icon: Info, keywords: '关于 版本 about update' }
+])
 
 const overlayId = 'global-search'
 const router = useRouter()
@@ -88,7 +89,7 @@ function clearDebounce(): void {
 }
 
 const availableCommands = computed(() =>
-  QUICK.filter((c) => !c.adminOnly || state.user?.role === 'admin')
+  QUICK.value.filter((c) => !c.adminOnly || state.user?.role === 'admin')
 )
 
 const quickItems = computed(() => {

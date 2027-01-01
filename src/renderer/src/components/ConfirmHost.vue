@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pushOverlay, removeOverlay, resolveConfirm, state } from '../store'
+import { t } from '../i18n'
 
 const overlayId = 'confirm-host'
 const cancelBtn = ref<HTMLButtonElement | null>(null)
@@ -44,7 +45,7 @@ onBeforeUnmount(() => {
           class="modal narrow"
           role="alertdialog"
           aria-modal="true"
-          :aria-label="state.confirm.title || '确认操作'"
+          :aria-label="state.confirm.title || t('common.actionConfirm')"
         >
           <div class="modal-head">
             <div class="modal-title">{{ state.confirm.title }}</div>

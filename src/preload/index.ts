@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('kairoden', {
   },
   setAutoLaunch: (enabled: boolean) => ipcRenderer.invoke('app:set-auto-launch', enabled),
   setCloseToTray: (enabled: boolean) => ipcRenderer.invoke('app:set-close-to-tray', enabled),
+  setLocale: (locale: string) => ipcRenderer.invoke('app:set-locale', locale),
   notify: (title: string, body?: string) => ipcRenderer.invoke('app:notify', { title, body }),
   getToken: () => ipcRenderer.invoke('session:get-token'),
   setToken: (token: string) => ipcRenderer.invoke('session:set-token', token),

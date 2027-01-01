@@ -15,8 +15,9 @@ import {
   Users
 } from 'lucide-vue-next'
 import KairodenLogo from './ui/KairodenLogo.vue'
+import { brandName, companyName, locale, t } from '../i18n'
 import { modShortcut } from '../utils/desktop'
-import { confirmDialog, logout, state, toggleSidebar } from '../store'
+import { confirmDialog, logout, setAppLocale, state, toggleSidebar } from '../store'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,21 +33,22 @@ interface WorkspaceItem {
 const heartbeatEnabled = computed(() => !!(state.overview?.heartbeat?.enabled ?? state.settings?.heartbeat?.enabled))
 
 const primary = computed<WorkspaceItem[]>(() => [
-  { to: '/cockpit', label: '驾驶舱', icon: Activity, matches: ['/cockpit', '/dashboard'] },
-  { to: '/agent', label: 'Kairoden对话', icon: Sparkles, matches: ['/agent'], dot: state.agentRunningCount > 0 },
-  { to: '/positions', label: '资产组合', icon: Briefcase, matches: ['/positions', '/performance', '/trades'] },
-  { to: '/chart', label: '行情研判', icon: CandlestickChart, matches: ['/chart', '/watchlist'] },
-  { to: '/research', label: '投研情报', icon: Radar, matches: ['/research', '/intel', '/evaluations'] },
-  { to: '/brain', label: '认知与节律', icon: Brain, matches: ['/brain', '/heartbeat', '/diary'], dot: heartbeatEnabled.value }
+  { to: '/cockpit', label: t('nav.cockpit'), icon: Activity, matches: ['/cockpit', '/dashboard'] },
+  { to: '/agent', label: t('nav.agent'), icon: Sparkles, matches: ['/agent'], dot: state.agentRunningCount > 0 },
+  { to: '/positions', label: t('nav.portfolio'), icon: Briefcase, matches: ['/positions', '/performance', '/trades'] },
+  { to: '/chart', label: t('nav.market'), icon: CandlestickChart, matches: ['/chart', '/watchlist'] },
+  { to: '/research', label: t('nav.research'), icon: Radar, matches: ['/research', '/intel', '/evaluations'] },
+  { to: '/brain', label: t('nav.mind'), icon: Brain, matches: ['/brain', '/heartbeat', '/diary'], dot: heartbeatEnabled.value }
 ])
 
 const utility = computed<{ to: string; label: string; icon: Component }[]>(() => [
-  { to: '/settings', label: '设置', icon: Settings },
-  { to: '/about', label: '关于', icon: Info },
-  ...(state.user?.role === 'admin' ? [{ to: '/admin', label: '用户管理', icon: Users }] : [])
+  { to: '/settings', label: t('nav.settings'), icon: Settings },
+  { to: '/about', label: t('nav.about'), icon: Info },
+  ...(state.user?.role === 'admin' ? [{ to: '/admin', label: t('nav.admin'), icon: Users }] : [])
 ])
 
-const initial = computed(() => (state.user?.displayName || '星').slice(0, 1))
+const initial = computed(() => (state.user?.displayName || 'K').slice(0, 1))
+const roleLabel = computed(() => (state.user?.role === 'admin' ? (locale.value === 'en-US' ? 'Admin' : '管理员') : (locale.value === 'en-US' ? 'Member' : '成员')))
 
 function isActive(item: { to: string; matches: string[] }): boolean {
   return route.path === item.to || item.matches.some((m) => route.path === m || route.path.startsWith(m + '/'))
@@ -60,11 +62,16 @@ function onTitlebarDblClick(): void {
   void window.kairoden?.titlebarDoubleClick?.()
 }
 
+function switchLocale(next: 'zh-CN' | 'en-US'): void {
+  if (locale.value === next) return
+  void setAppLocale(next)
+}
+
 async function signOut(): Promise<void> {
   const yes = await confirmDialog({
-    title: '退出登录？',
-    message: '本地数据与认知档案会保留；下次登录需重新输入密码。',
-    confirmText: '退出'
+    title: t('nav.signOutTitle'),
+    message: t('nav.signOutMsg'),
+    confirmText: t('nav.signOutBtn')
   })
   if (!yes) return
   logout()
@@ -79,26 +86,25 @@ async function signOut(): Promise<void> {
         v-if="!state.sidebarCollapsed"
         type="button"
         class="icon-btn mac-collapse-btn"
-        :title="`收起侧栏 (${modShortcut('\\')})`"
-        aria-label="收起侧栏"
+        :title="`${t('nav.collapseSidebar')} (${modShortcut('\\')})`"
+        :aria-label="t('nav.collapseSidebar')"
         @click="toggleSidebar"
       >
         <PanelLeftClose :size="14" />
       </button>
     </div>
 
-    <div class="brand" @dblclick.self="onTitlebarDblClick">
-      <KairodenLogo :size="28" />
+    <div class="brand" :title="`${brandName} · ${companyName}`" @dblclick.self="onTitlebarDblClick">
+      <KairodenLogo :size="state.sidebarCollapsed ? 30 : 28" />
       <div class="brand-text">
-        <div class="brand-name">Kairoden Markets</div>
-        <div class="brand-sub">泊见科技 · Patisight</div>
+        <div class="brand-name">{{ brandName }}</div>
       </div>
       <button
         v-if="!state.sidebarCollapsed"
         type="button"
         class="icon-btn brand-collapse-btn"
-        :title="`收起侧栏 (${modShortcut('\\')})`"
-        aria-label="收起侧栏"
+        :title="`${t('nav.collapseSidebar')} (${modShortcut('\\')})`"
+        :aria-label="t('nav.collapseSidebar')"
         @click="toggleSidebar"
       >
         <PanelLeftClose :size="14" />
@@ -106,8 +112,8 @@ async function signOut(): Promise<void> {
     </div>
 
     <div class="side-scroll">
-      <nav class="nav-group" aria-label="主要工作区">
-        <div class="nav-group-title">工作区</div>
+      <nav class="nav-group" :aria-label="t('nav.ariaPrimary')">
+        <div class="nav-group-title">{{ t('nav.group.workspace') }}</div>
         <router-link
           v-for="item in primary"
           :key="item.to"
@@ -118,13 +124,13 @@ async function signOut(): Promise<void> {
         >
           <component :is="item.icon" class="nav-icon" :size="16" :stroke-width="1.65" />
           <span class="nav-label">{{ item.label }}</span>
-          <span v-if="item.dot" class="nav-dot" aria-hidden="true"></span>
+          <i v-if="item.dot" class="nav-dot" aria-hidden="true"></i>
         </router-link>
       </nav>
     </div>
 
     <div class="side-footer">
-      <nav class="side-util" aria-label="系统">
+      <nav class="side-util">
         <router-link
           v-for="item in utility"
           :key="item.to"
@@ -138,13 +144,43 @@ async function signOut(): Promise<void> {
         </router-link>
       </nav>
 
-      <div class="user-box" :title="state.user?.displayName || '当前用户'">
+      <div class="lang-switch" role="group" :aria-label="t('nav.switchLang')">
+        <button
+          v-if="!state.sidebarCollapsed"
+          type="button"
+          class="lang-btn"
+          :class="{ on: locale === 'zh-CN' }"
+          @click="switchLocale('zh-CN')"
+        >
+          {{ t('common.langZh') }}
+        </button>
+        <button
+          v-if="!state.sidebarCollapsed"
+          type="button"
+          class="lang-btn"
+          :class="{ on: locale === 'en-US' }"
+          @click="switchLocale('en-US')"
+        >
+          {{ t('common.langEn') }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="lang-btn single"
+          :title="t('nav.switchLang')"
+          @click="switchLocale(locale === 'zh-CN' ? 'en-US' : 'zh-CN')"
+        >
+          {{ locale === 'zh-CN' ? '中' : 'EN' }}
+        </button>
+      </div>
+
+      <div class="user-box" :title="state.user?.displayName">
         <div class="avatar">{{ initial }}</div>
-        <div class="user-meta grow">
-          <div class="semibold ellipsis" style="font-size: 12px">{{ state.user?.displayName }}</div>
-          <div class="tiny faint">{{ state.user?.role === 'admin' ? '管理员' : '投资者' }}</div>
+        <div class="user-meta">
+          <div class="user-name ellipsis">{{ state.user?.displayName || state.user?.username }}</div>
+          <div class="user-role">{{ roleLabel }}</div>
         </div>
-        <button type="button" class="icon-btn" aria-label="退出登录" title="退出登录" @click="signOut">
+        <button type="button" class="icon-btn" :title="t('nav.signOut')" :aria-label="t('nav.signOut')" @click="signOut">
           <LogOut :size="14" />
         </button>
       </div>

@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import { applyUi } from './store'
+import { syncDocumentLocale } from './i18n'
 import './styles/main.css'
 
 const params = new URLSearchParams(window.location.search)
@@ -12,6 +13,7 @@ document.documentElement.dataset.platform = isMac ? 'darwin' : bridgePlatform ||
 document.documentElement.dataset.fullscreen = 'false'
 document.documentElement.dataset.windowFocused = 'true'
 
+syncDocumentLocale()
 applyUi()
 
 window.addEventListener('error', (e) => {

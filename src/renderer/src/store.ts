@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { ApiError, api, get, getToken, hydrateToken, isPersistentToken, post, setToken } from './api'
+import { applyLocale, t } from './i18n'
 
 export interface Toast {
   id: number
@@ -39,6 +40,7 @@ export interface AppState {
   sidebarCollapsed: boolean
   theme: string
   fontScale: number
+  locale: 'zh-CN' | 'en-US'
   error: string
   overviewError: string
   providers: Record<string, any>[]
@@ -54,11 +56,12 @@ export const state = reactive<AppState>({
   settings: null,
   overview: null,
   toasts: [],
-  confirm: { open: false, title: '', message: '', confirmText: '确认', cancelText: '取消', danger: false, resolve: null },
+  confirm: { open: false, title: '', message: '', confirmText: t('common.confirm'), cancelText: t('common.cancel'), danger: false, resolve: null },
   searchOpen: false,
   sidebarCollapsed: localStorage.getItem('kairoden.sidebarCollapsed') === '1',
   theme: localStorage.getItem('kairoden.theme') || 'gold',
   fontScale: Number(localStorage.getItem('kairoden.fontScale') || 100),
+  locale: (localStorage.getItem('kairoden.locale') === 'en-US' ? 'en-US' : 'zh-CN'),
   error: '',
   overviewError: '',
   providers: [],
@@ -154,8 +157,8 @@ export function confirmDialog(opts: {
       open: true,
       title: opts.title,
       message: opts.message,
-      confirmText: opts.confirmText || '确认',
-      cancelText: opts.cancelText || '取消',
+      confirmText: opts.confirmText || t('common.confirm'),
+      cancelText: opts.cancelText || t('common.cancel'),
       danger: !!opts.danger,
       resolve
     }
@@ -176,6 +179,11 @@ export function applyUi(): void {
   const fontScale = Number.isFinite(rawScale) ? Math.max(85, Math.min(130, rawScale)) : 100
   state.theme = theme
   state.fontScale = fontScale
+  if (ui.locale === 'zh-CN' || ui.locale === 'en-US') {
+    state.locale = applyLocale(ui.locale)
+  } else {
+    state.locale = applyLocale(state.locale)
+  }
   document.documentElement.dataset.theme = theme
   document.documentElement.style.setProperty('--font-scale', String(fontScale / 100))
   document.documentElement.style.fontSize = `${16 * (fontScale / 100)}px`
@@ -197,6 +205,11 @@ export async function saveUi(patch: Record<string, unknown>): Promise<void> {
   } catch {
     /* local-only fallback */
   }
+}
+
+export async function setAppLocale(next: 'zh-CN' | 'en-US'): Promise<void> {
+  state.locale = applyLocale(next)
+  await saveUi({ locale: state.locale })
 }
 
 export function toggleSidebar(): void {
@@ -270,7 +283,7 @@ export async function refreshOverview(): Promise<void> {
     state.overview = await get('/overview')
     state.overviewError = ''
   } catch (e) {
-    state.overviewError = (e as Error).message || '总览刷新失败'
+    state.overviewError = (e as Error).message || t('overview.refreshFailed')
   }
 }
 
@@ -292,7 +305,7 @@ export async function login(username: string, password: string, remember = true)
   state.error = ''
   state.overviewError = ''
   await loadCore()
-  toast('已登录', 'success')
+  toast(t('auth.loggedIn'), 'success')
 }
 
 export async function setup(payload: Record<string, unknown>): Promise<Record<string, any>> {
@@ -326,5 +339,5 @@ export function logout(): void {
 
 window.addEventListener('kairoden:unauthorized', () => {
   resetSessionState()
-  state.error = '登录已过期，请重新登录'
+  state.error = t('auth.expired')
 })

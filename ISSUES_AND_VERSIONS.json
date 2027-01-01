@@ -1,10 +1,10 @@
 {
-  "current_version": "0.1.0-beta.2",
+  "current_version": "0.1.0-beta.3",
   "updated_at": "2027-01-01",
-  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json, CHANGELOG*.md, RELEASE_NOTES.md, and GitHub Releases.",
+  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json, CHANGELOG*.md, RELEASE_NOTES*.md, COMPATIBILITY*.md, and GitHub Releases.",
   "issue_stats": {
-    "total_issues": 12,
-    "resolved_issues": 12,
+    "total_issues": 15,
+    "resolved_issues": 15,
     "open_issues": 0,
     "by_category": [
       { "category": "开源通用化与隐私脱敏", "count": 2, "resolved": 2 },
@@ -12,10 +12,26 @@
       { "category": "合规与模型协议（MITNC-1.0）", "count": 1, "resolved": 1 },
       { "category": "远程更新与自动发布", "count": 3, "resolved": 3 },
       { "category": "多端启动与运行时可靠性", "count": 3, "resolved": 3 },
-      { "category": "CI 门禁与双语文档", "count": 2, "resolved": 2 }
+      { "category": "CI 门禁与双语文档", "count": 3, "resolved": 3 },
+      { "category": "UI 排版、图标与国际化", "count": 2, "resolved": 2 }
     ]
   },
   "versions": [
+    {
+      "version": "v0.1.0-beta.3",
+      "date": "2027-01-01",
+      "title": "抢先体验版：中英文分离切换、经典 K 图标升级与防挤占 UI 优化",
+      "title_en": "Early Access: Separated Bilingual Switcher, Classic K Emblem & Anti-Crowding UI",
+      "issues_fixed": 3,
+      "summary": "新增完全分离的 zh-CN（泊见投研）/ en-US（Kairoden Markets）双语切换并同步 Electron 菜单/托盘，重绘经典黑金 K 图标，修复侧栏品牌裁切与顶栏挤占，并新增双语文档分离与 CI 一致性门禁。",
+      "summary_en": "Added cleanly separated zh-CN (泊见投研) / en-US (Kairoden Markets) UI switching synced with Electron menus and tray, upgraded the classic obsidian/gold K emblem, fixed sidebar clipping and topbar crowding, and added automated bilingual parity checks.",
+      "issue_ids": ["KM-13", "KM-14", "KM-15"],
+      "highlights": [
+        "【KM-13】新增 src/renderer/src/i18n/zh-CN.ts 与 en-US.ts 独立词典（登录页、侧栏底部、设置页实时切换），同步 Electron 菜单、系统托盘与页面标题。",
+        "【KM-14】升级 KairodenLogo.vue 对齐 build/icon.png 经典黑金 K 图标，加宽侧栏（218px）与顶栏（48px，同步 titleBarOverlay），增加响应式断点与慢启动提示。",
+        "【KM-15】拆分 COMPATIBILITY.md/.en.md 与 RELEASE_NOTES.md/.en.md，并在 hygiene-check 与单元测试加入双语配对及 i18n 键值一致性校验。"
+      ]
+    },
     {
       "version": "v0.1.0-beta.2",
       "date": "2027-01-01",

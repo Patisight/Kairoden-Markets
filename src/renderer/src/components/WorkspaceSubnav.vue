@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -58,7 +59,7 @@ function onKeydown(e: KeyboardEvent, idx: number): void {
 <template>
   <div class="ws-nav">
     <div v-if="title" class="ws-nav-title">{{ title }}</div>
-    <div ref="tablistRef" class="ws-nav-tabs" role="tablist" :aria-label="title || '工作区子视图'">
+    <div ref="tablistRef" class="ws-nav-tabs" role="tablist" :aria-label="title || t('nav.ariaSubnav')">
       <button
         v-for="(tab, idx) in tabs"
         :key="tab.key"

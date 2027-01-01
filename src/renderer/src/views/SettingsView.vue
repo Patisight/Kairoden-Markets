@@ -6,8 +6,9 @@ import SettingsProvidersTab from '../components/settings/SettingsProvidersTab.vu
 import SettingsDataBackfillTab from '../components/settings/SettingsDataBackfillTab.vue'
 import SettingsStorageCard from '../components/settings/SettingsStorageCard.vue'
 import { apiBase, get, post, put, setToken } from '../api'
-import { refreshSettings, saveUi, state, toast } from '../store'
-import { isMacPlatform, trayLabel } from '../utils/desktop'
+import { refreshSettings, saveUi, setAppLocale, state, toast } from '../store'
+import { locale, t } from '../i18n'
+import { trayLabel } from '../utils/desktop'
 import { fmtBytes } from '../utils/format'
 
 type SettingsTab = 'model' | 'agent' | 'trading' | 'general' | 'data' | 'security'
@@ -50,12 +51,12 @@ const theme = ref('gold')
 
 const appInfo = computed(() => state.settings?.app || {})
 const isAdmin = computed(() => state.user?.role === 'admin')
-const themes = [
-  { key: 'gold', name: '曜金', color: '#d3ae5e' },
-  { key: 'blue', name: '冰蓝', color: '#6ea9e8' },
-  { key: 'jade', name: '青玉', color: '#61c2a5' },
-  { key: 'cinnabar', name: '朱砂', color: '#e07863' }
-]
+const themes = computed(() => [
+  { key: 'gold', name: t('settings.theme.gold'), color: '#d3ae5e' },
+  { key: 'blue', name: t('settings.theme.blue'), color: '#6ea9e8' },
+  { key: 'jade', name: t('settings.theme.jade'), color: '#61c2a5' },
+  { key: 'cinnabar', name: t('settings.theme.cinnabar'), color: '#e07863' }
+])
 
 function sync(): void {
   const s = state.settings || {}
@@ -266,34 +267,34 @@ watch(
   <div>
     <div class="page-head">
       <div>
-        <div class="page-title">设置</div>
-        <div class="page-desc">模型服务、智能体、交易规则、通用偏好、存储与安全诊断，所有修改均保存在本机。</div>
+        <div class="page-title">{{ t('nav.settings') }}</div>
+        <div class="page-desc">{{ t('settings.appearance.desc') }}</div>
       </div>
       <div class="page-actions">
         <button type="button" class="btn" @click="refreshSettings().then(sync)">
-          <RefreshCw :size="14" /> 刷新
+          <RefreshCw :size="14" /> {{ t('common.refresh') }}
         </button>
       </div>
     </div>
 
     <div class="tabs">
       <button type="button" class="tab" :class="{ on: tab === 'model' }" @click="tab = 'model'">
-        <Cpu :size="13" /> 模型服务
+        <Cpu :size="13" /> {{ t('settings.tab.model') }}
       </button>
       <button type="button" class="tab" :class="{ on: tab === 'agent' }" @click="tab = 'agent'">
-        <Bot :size="13" /> 智能体
+        <Bot :size="13" /> {{ t('settings.tab.agent') }}
       </button>
       <button type="button" class="tab" :class="{ on: tab === 'trading' }" @click="tab = 'trading'">
-        <Receipt :size="13" /> 交易规则
+        <Receipt :size="13" /> {{ t('settings.tab.trading') }}
       </button>
       <button type="button" class="tab" :class="{ on: tab === 'general' }" @click="tab = 'general'">
-        <Settings2 :size="13" /> 通用偏好
+        <Settings2 :size="13" /> {{ t('settings.tab.general') }}
       </button>
       <button type="button" class="tab" :class="{ on: tab === 'data' }" @click="tab = 'data'">
-        <Database :size="13" /> 存储与备份
+        <Database :size="13" /> {{ t('settings.tab.data') }}
       </button>
       <button type="button" class="tab" :class="{ on: tab === 'security' }" @click="tab = 'security'">
-        <ShieldCheck :size="13" /> 安全诊断
+        <ShieldCheck :size="13" /> {{ t('settings.tab.security') }}
       </button>
     </div>
 
@@ -402,19 +403,19 @@ watch(
     <template v-else-if="tab === 'general'">
       <div class="settings-grid">
         <div class="card">
-          <div class="card-head"><div class="card-title">界面主题</div></div>
+          <div class="card-head"><div class="card-title">{{ t('settings.appearance.theme') }}</div></div>
           <div class="card-body">
             <div class="theme-grid">
-              <button v-for="t in themes" :key="t.key" type="button" class="theme-card" :class="{ on: theme === t.key }" @click="changeTheme(t.key)">
-                <span class="theme-swatch" :style="{ background: `linear-gradient(135deg, ${t.color}, #1a1e26)` }"></span>
-                <span>{{ t.name }}</span>
-                <Check v-if="theme === t.key" :size="13" class="accent" />
+              <button v-for="th in themes" :key="th.key" type="button" class="theme-card" :class="{ on: theme === th.key }" @click="changeTheme(th.key)">
+                <span class="theme-swatch" :style="{ background: `linear-gradient(135deg, ${th.color}, #1a1e26)` }"></span>
+                <span>{{ th.name }}</span>
+                <Check v-if="theme === th.key" :size="13" class="accent" />
               </button>
             </div>
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><div class="card-title">字体缩放</div><span class="spacer"></span><span class="num small">{{ fontScale }}%</span></div>
+          <div class="card-head"><div class="card-title">{{ t('settings.appearance.fontSize') }}</div><span class="spacer"></span><span class="num small">{{ fontScale }}%</span></div>
           <div class="card-body">
             <input
               type="range"
@@ -431,27 +432,51 @@ watch(
         </div>
         <div class="card">
           <div class="card-head">
-            <div class="card-title">窗口与后台</div>
+            <div class="card-title">{{ t('settings.appearance.language') }}</div>
             <span class="spacer"></span>
-            <span v-if="!isAdmin" class="badge flat">只读</span>
+            <span class="badge accent">{{ locale === 'zh-CN' ? '泊见投研' : 'Kairoden Markets' }}</span>
+          </div>
+          <div class="card-body">
+            <div class="row gap6 wrap">
+              <button
+                type="button"
+                class="btn"
+                :class="locale === 'zh-CN' ? 'btn-primary' : ''"
+                @click="setAppLocale('zh-CN')"
+              >
+                <Check v-if="locale === 'zh-CN'" :size="13" /> {{ t('common.langZhFull') }} · 泊见投研
+              </button>
+              <button
+                type="button"
+                class="btn"
+                :class="locale === 'en-US' ? 'btn-primary' : ''"
+                @click="setAppLocale('en-US')"
+              >
+                <Check v-if="locale === 'en-US'" :size="13" /> {{ t('common.langEnFull') }} · Kairoden Markets
+              </button>
+            </div>
+            <div class="tiny faint mt8">{{ t('settings.appearance.languageHint') }}</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">{{ t('settings.window.title') }}</div>
+            <span class="spacer"></span>
+            <span v-if="!isAdmin" class="badge flat">{{ t('common.readonly') }}</span>
           </div>
           <div class="card-body">
             <fieldset class="plain-fieldset check-stack" :disabled="!isAdmin">
-              <label class="check"><input v-model="appCfg.autoLaunch" type="checkbox" /> 登录时自动启动</label>
-              <label class="check"><input v-model="appCfg.closeToTray" type="checkbox" /> 关闭窗口时隐藏到{{ trayLabel }}（自主节律继续）</label>
-              <label class="check"><input v-model="appCfg.startMinimized" type="checkbox" /> 启动后最小化至后台</label>
-              <label class="check"><input v-model="appCfg.notifications" type="checkbox" /> 自主巡检与交易完成时发送系统通知</label>
+              <label class="check"><input v-model="appCfg.autoLaunch" type="checkbox" /> {{ t('settings.autoLaunch') }}</label>
+              <label class="check"><input v-model="appCfg.closeToTray" type="checkbox" /> {{ t('settings.closeToTray') }} ({{ trayLabel }})</label>
+              <label class="check"><input v-model="appCfg.startMinimized" type="checkbox" /> {{ t('settings.startMinimized') }}</label>
+              <label class="check"><input v-model="appCfg.notifications" type="checkbox" /> {{ t('settings.notifications') }}</label>
               <label class="check">
                 <input v-model="appCfg.preventSleepWhileAutonomous" type="checkbox" />
-                自主节律开启时阻止系统休眠
+                {{ t('settings.preventSleep') }}
               </label>
-              <div class="field-hint" style="padding-left: 22px; margin-top: -4px">
-                开启后，当Kairoden处于自主节律运行状态时，自动阻止系统进入休眠（锁屏不影响运行），建议插电使用时开启。
-              </div>
-              <div class="tiny faint mt8">窗口大小与位置自动记忆；{{ isMacPlatform ? '按 ⌘Q 完全退出。' : '可在系统托盘右键「退出」完全关闭。' }}</div>
               <div>
                 <button type="button" class="btn btn-primary mt8" :disabled="!isAdmin || savingApp" @click="saveApp('窗口与后台设置')">
-                  <Save :size="13" /> {{ savingApp ? '保存中…' : '保存设置' }}
+                  <Save :size="13" /> {{ savingApp ? t('common.saving') : t('settings.saveWindow') }}
                 </button>
               </div>
             </fieldset>
@@ -459,33 +484,32 @@ watch(
         </div>
         <div class="card">
           <div class="card-head">
-            <div class="card-title">行情与数据</div>
+            <div class="card-title">{{ t('settings.market.title') }}</div>
             <span class="spacer"></span>
-            <span v-if="!isAdmin" class="badge flat">只读</span>
+            <span v-if="!isAdmin" class="badge flat">{{ t('common.readonly') }}</span>
           </div>
           <div class="card-body">
             <fieldset class="plain-fieldset check-stack" :disabled="!isAdmin">
               <div class="field">
-                <span class="field-label">行情刷新间隔（秒）</span>
+                <span class="field-label">{{ t('settings.quoteRefresh') }}</span>
                 <input v-model.number="appCfg.quoteRefreshSec" class="input num" type="number" min="3" max="120" />
               </div>
-              <label class="check"><input v-model="appCfg.klineFullHistory" type="checkbox" /> 图表默认加载全量历史</label>
-              <label class="check"><input v-model="appCfg.autoBackup" type="checkbox" /> 每日自动备份数据库与记忆库</label>
+              <label class="check"><input v-model="appCfg.klineFullHistory" type="checkbox" /> {{ t('settings.klineFull') }}</label>
+              <label class="check"><input v-model="appCfg.autoBackup" type="checkbox" /> {{ t('settings.autoBackup') }}</label>
               <div class="field">
-                <span class="field-label">自动备份间隔（小时）</span>
+                <span class="field-label">{{ t('settings.backupInterval') }}</span>
                 <input v-model.number="appCfg.backupIntervalHours" class="input num" type="number" min="1" max="168" />
               </div>
-              <div class="tiny faint">K 线首次拉取后写入本地缓存，后续仅增量更新；可在「存储与备份」页手动补全。</div>
               <div>
                 <button type="button" class="btn btn-primary mt4" :disabled="!isAdmin || savingApp" @click="saveApp('行情与数据设置')">
-                  <Save :size="13" /> {{ savingApp ? '保存中…' : '保存设置' }}
+                  <Save :size="13" /> {{ savingApp ? t('common.saving') : t('settings.saveMarket') }}
                 </button>
               </div>
             </fieldset>
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><div class="card-title">本机路径信息</div></div>
+          <div class="card-head"><div class="card-title">{{ t('settings.paths.title') }}</div></div>
           <div class="card-body kv-info tiny muted">
             <div><span>应用版本</span><span class="num">{{ appInfo.version || '—' }}</span></div>
             <div><span>数据目录</span><span class="mono">{{ appInfo.dataRoot || '—' }}</span></div>

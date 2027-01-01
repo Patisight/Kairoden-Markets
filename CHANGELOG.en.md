@@ -4,6 +4,13 @@
 
 Structured version and issue records are tracked in [ISSUES_AND_VERSIONS.json](ISSUES_AND_VERSIONS.json), and detailed issue history is in [docs/ISSUE_LOG.md](docs/ISSUE_LOG.md).
 
+## [v0.1.0-beta.3] - 2027-01-01 (Early Access)
+
+### Added & Improved
+- **Built-In Separated Bilingual UI (`KM-13`)**: Added `src/renderer/src/i18n/zh-CN.ts` (`泊见投研` / `泊见科技`) and `src/renderer/src/i18n/en-US.ts` (`Kairoden Markets` / `Patisight`) with instant switching from Sign-In, Sidebar footer, and Settings — syncing Electron menus, system tray, and window titles.
+- **Classic K Emblem & Anti-Crowding Layout (`KM-14`)**: Upgraded `KairodenLogo.vue` to match the solid obsidian/gold K + trendline emblem; adjusted sidebar (`218px`) and topbar (`48px`, matching `titleBarOverlay`), fixed sidebar brand clipping and topbar crowding with responsive breakpoints, and added a slow-boot hint + window-reveal fallback.
+- **Bilingual Docs Separation & Parity Gate (`KM-15`)**: Split `COMPATIBILITY.md`/`.en.md` and `RELEASE_NOTES.md`/`.en.md`, and enforced root doc pairing plus `i18n` key parity in `scripts/hygiene-check.mjs` and Vitest.
+
 ## [v0.1.0-beta.2] - 2027-01-01 (Early Access)
 
 ### Added

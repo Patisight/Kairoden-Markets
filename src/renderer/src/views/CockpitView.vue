@@ -28,6 +28,7 @@ import SplitHandle from '../components/ui/SplitHandle.vue'
 import { useSplitPane } from '../composables/useSplitPane'
 import { get, post } from '../api'
 import { refreshOverview, state, syncHeartbeatEnabled, toast } from '../store'
+import { t } from '../i18n'
 import { bjToday, fmtDateTime, fmtMoney, fmtPct, fmtPp, fmtQty, fmtSigned, pnlClass, timeAgo, truncate } from '../utils/format'
 import type { CockpitData, DeepReportSummary, RhythmHeartbeatState, RhythmRun } from '../types/cognitive'
 
@@ -125,10 +126,10 @@ const rhythmEnabled = computed(() => !!rhythm.value.enabled)
 const rhythmQuiet = computed(() => !!rhythm.value.quiet)
 const rhythmRunning = computed(() => !!rhythm.value.running)
 const rhythmStatusLabel = computed(() => {
-  if (rhythmRunning.value) return '自主执行中'
-  if (!rhythmEnabled.value) return '已暂停'
-  if (rhythmQuiet.value) return 'AI 休眠中'
-  return '自主运转中'
+  if (rhythmRunning.value) return t('cockpit.statusRunning')
+  if (!rhythmEnabled.value) return t('cockpit.statusPaused')
+  if (rhythmQuiet.value) return t('cockpit.statusQuiet')
+  return t('cockpit.statusActive')
 })
 const rhythmStatusTone = computed(() => {
   if (rhythmRunning.value) return 'accent'
@@ -139,16 +140,16 @@ const rhythmStatusTone = computed(() => {
 const unlimited = computed(() => Number(rhythm.value.dailyLimit ?? 0) <= 0)
 const runsTodayText = computed(() =>
   unlimited.value
-    ? `${rhythm.value.runsToday ?? 0} 次 · 不限上限`
-    : `${rhythm.value.runsToday ?? 0} / ${rhythm.value.dailyLimit ?? 0} 次`
+    ? t('cockpit.kpiUnlimited', { n: rhythm.value.runsToday ?? 0 })
+    : t('cockpit.kpiLimited', { n: rhythm.value.runsToday ?? 0, limit: rhythm.value.dailyLimit ?? 0 })
 )
 const nextWakeText = computed(() => {
   const raw = rhythm.value.nextWakeAt
-  if (!raw) return '按日程自主运行'
+  if (!raw) return t('cockpit.nextAuto')
   const dt = fmtDateTime(raw)
-  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(dt)) return '按日程自主运行'
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(dt)) return t('cockpit.nextAuto')
   const today = bjToday()
-  return dt.slice(0, 10) === today ? `下次：${dt.slice(11, 16)}` : `下次：${dt.slice(5, 16)}`
+  return dt.slice(0, 10) === today ? t('cockpit.nextAt', { time: dt.slice(11, 16) }) : t('cockpit.nextAt', { time: dt.slice(5, 16) })
 })
 
 const reportCounts = computed(() => {
@@ -317,7 +318,7 @@ onUnmounted(() => {
   <div class="ws-frame cockpit-ws">
     <div class="cockpit-top">
       <div class="cockpit-title">
-        <span class="cockpit-eyebrow">Kairoden 自主投研总览</span>
+        <span class="cockpit-eyebrow">{{ t('cockpit.heroTitle') }}</span>
         <span class="badge" :class="rhythmStatusTone">
           <span v-if="rhythmRunning" class="spinner mini-spinner"></span>
           <Moon v-else-if="rhythmQuiet && rhythmEnabled" :size="12" />
@@ -329,10 +330,10 @@ onUnmounted(() => {
           v-if="pollError && data"
           type="button"
           class="badge warn poll-warn-pill"
-          :title="`后台刷新失败：${pollError}，点击立即重试`"
+          :title="`${pollError}`"
           @click="load()"
         >
-          <AlertTriangle :size="11" /> 刷新异常 · 展示缓存
+          <AlertTriangle :size="11" /> {{ t('common.retry') }}
         </button>
       </div>
       <div class="cockpit-actions">
@@ -343,21 +344,20 @@ onUnmounted(() => {
           role="switch"
           :aria-checked="!!rhythm.enabled"
           :disabled="rhythmToggling"
-          :title="rhythm.enabled ? '暂停Kairoden自主运行' : '开启Kairoden自主运行'"
           @click="toggleRhythm"
         >
           <span class="pill-switch"><i></i></span>
-          <span>自主运行 · {{ rhythm.enabled ? '开' : '关' }}</span>
+          <span>{{ rhythm.enabled ? t('cockpit.toggleOn') : t('cockpit.toggleOff') }}</span>
           <span v-if="rhythmToggling" class="spinner mini-spinner"></span>
         </button>
         <button type="button" class="btn btn-sm btn-primary" @click="router.push('/agent?mode=mentor')">
-          <Sparkles :size="13" /> 交流想法 / 问Kairoden
+          <Sparkles :size="13" /> {{ t('cockpit.askBtn') }}
         </button>
         <button type="button" class="btn btn-sm" @click="router.push('/research')">
-          <FileText :size="13" /> 深度研报库
+          <FileText :size="13" /> {{ t('cockpit.reportsBtn') }}
         </button>
-        <button type="button" class="btn btn-sm btn-ghost" :disabled="loading" @click="load()">
-          <RefreshCw :size="13" :class="{ spin: loading }" /> 刷新
+        <button type="button" class="btn btn-sm btn-ghost" :disabled="loading" :title="t('common.refresh')" @click="load()">
+          <RefreshCw :size="13" :class="{ spin: loading }" />
         </button>
       </div>
     </div>
@@ -372,20 +372,20 @@ onUnmounted(() => {
     <template v-else-if="data">
       <div class="ws-kpi-strip">
         <button class="ws-kpi" type="button" @click="router.push('/positions')">
-          <div class="ws-kpi-label"><Wallet :size="12" /> Kairoden模拟账户</div>
+          <div class="ws-kpi-label"><Wallet :size="12" /> {{ t('cockpit.kpiSim') }}</div>
           <div class="ws-kpi-value num">
             <span class="currency-prefix">¥</span>{{ fmtMoney(account?.totalAssets) }}
           </div>
           <div class="ws-kpi-foot">
             <span :class="pnlClass(account?.totalPnl)">
-              累计 {{ fmtSigned(account?.totalPnl) }} / {{ fmtPct(account?.totalPnlPct) }}
+              {{ t('cockpit.kpiTotalPnl', { val: fmtSigned(account?.totalPnl), pct: fmtPct(account?.totalPnlPct) }) }}
             </span>
-            <span :class="pnlClass(account?.todayPnlPct)">今日 {{ fmtPct(account?.todayPnlPct) }}</span>
+            <span :class="pnlClass(account?.todayPnlPct)">{{ t('cockpit.kpiToday', { pct: fmtPct(account?.todayPnlPct) }) }}</span>
           </div>
         </button>
 
         <button class="ws-kpi" type="button" @click="goCompare">
-          <div class="ws-kpi-label"><ShieldCheck :size="12" /> 我的实盘对比</div>
+          <div class="ws-kpi-label"><ShieldCheck :size="12" /> {{ t('cockpit.kpiReal') }}</div>
           <template v-if="realAccount">
             <div class="ws-kpi-value num">
               <span class="currency-prefix">¥</span>{{ fmtMoney(realAccount.totalAssets) }}
@@ -393,35 +393,35 @@ onUnmounted(() => {
             <div class="ws-kpi-foot">
               <template v-if="realDiffPct != null">
                 <span class="foot-alpha">
-                  <MetricLabel label="相对超额" tip="实盘累计收益率减去Kairoden模拟盘累计收益率，单位为百分点（pp）。" />
+                  <MetricLabel :label="t('cockpit.kpiAlpha')" :tip="t('cockpit.alphaTip')" />
                   <b class="num" :class="pnlClass(realDiffPct)">{{ fmtPp(realDiffPct) }}</b>
                 </span>
               </template>
-              <span v-else class="faint">暂无模拟盘可比基准</span>
-              <span class="muted">{{ realAccount.positionCount || 0 }} 持仓</span>
+              <span v-else class="faint">—</span>
+              <span class="muted">{{ t('cockpit.kpiPositions', { n: realAccount.positionCount || 0 }) }}</span>
             </div>
           </template>
           <template v-else>
-            <div class="ws-kpi-value cta">去录入实盘</div>
-            <div class="ws-kpi-foot"><span class="muted">建立真实记录账户，与Kairoden对照</span></div>
+            <div class="ws-kpi-value cta">—</div>
+            <div class="ws-kpi-foot"><span class="muted">{{ t('common.empty') }}</span></div>
           </template>
         </button>
 
         <button class="ws-kpi" type="button" @click="router.push('/heartbeat')">
-          <div class="ws-kpi-label"><Activity :size="12" /> 自主运行节律</div>
+          <div class="ws-kpi-label"><Activity :size="12" /> {{ t('cockpit.kpiRhythm') }}</div>
           <div class="ws-kpi-value">{{ rhythmStatusLabel }}</div>
           <div class="ws-kpi-foot">
-            <span>今日已运行 {{ runsTodayText }}</span>
+            <span>{{ t('cockpit.kpiRunsToday', { text: runsTodayText }) }}</span>
             <span class="muted">{{ nextWakeText }}</span>
           </div>
         </button>
 
         <button class="ws-kpi" type="button" @click="router.push('/research')">
-          <div class="ws-kpi-label"><FileText :size="12" /> 深度研报库</div>
+          <div class="ws-kpi-label"><FileText :size="12" /> {{ t('cockpit.kpiReports') }}</div>
           <div class="ws-kpi-value num">{{ reportCounts.all }}</div>
           <div class="ws-kpi-foot">
-            <span>{{ reportCounts.stock }} 个股深研</span>
-            <span class="muted">{{ reportCounts.industry }} 行业研报</span>
+            <span>{{ t('cockpit.kpiStockReports', { n: reportCounts.stock }) }}</span>
+            <span class="muted">{{ t('cockpit.kpiIndustryReports', { n: reportCounts.industry }) }}</span>
           </div>
         </button>
       </div>
@@ -446,19 +446,19 @@ onUnmounted(() => {
           :aria-hidden="leftPane.collapsed.value || undefined"
         >
           <div class="ws-pane-head cockpit-pane-head">
-            <div class="pane-title">日程与模拟持仓</div>
+            <div class="pane-title">{{ t('cockpit.leftSchedule') }}</div>
             <span class="spacer"></span>
             <div class="seg">
-              <button type="button" :class="{ on: leftTab === 'schedule' }" @click="leftTab = 'schedule'">日程与动态</button>
+              <button type="button" :class="{ on: leftTab === 'schedule' }" @click="leftTab = 'schedule'">{{ t('cockpit.leftSchedule') }}</button>
               <button type="button" :class="{ on: leftTab === 'holdings' }" @click="leftTab = 'holdings'">
-                当前持仓 · {{ aiHoldings.length }}
+                {{ t('cockpit.leftHoldings', { n: aiHoldings.length }) }}
               </button>
             </div>
             <button
               type="button"
               class="icon-btn pane-collapse-btn"
-              title="折叠左侧面板（全宽查看研报）"
-              aria-label="折叠左侧面板"
+              :title="t('cockpit.collapseLeft')"
+              :aria-label="t('cockpit.collapseLeft')"
               @click="collapseLeft"
             >
               <PanelLeftClose :size="13" />
@@ -470,10 +470,10 @@ onUnmounted(() => {
               <ScheduleTimeline :timeline="data.scheduleTimeline" compact @open-stock="openChart" />
 
               <div class="sub-head">
-                <Activity :size="12" class="accent" /> 近期工作动态
+                <Activity :size="12" class="accent" /> {{ t('cockpit.recentTitle') }}
                 <span class="spacer"></span>
                 <button type="button" class="link-btn" @click="router.push('/heartbeat')">
-                  查看完整日程与节律 <ArrowUpRight :size="12" />
+                  {{ t('cockpit.viewTimeline') }} <ArrowUpRight :size="12" />
                 </button>
               </div>
               <div
@@ -549,17 +549,17 @@ onUnmounted(() => {
           :aria-hidden="rightCollapsed || undefined"
         >
           <div class="ws-pane-head cockpit-pane-head">
-            <div class="pane-title">深度研报与观点</div>
+            <div class="pane-title">{{ t('cockpit.rightReports') }}</div>
             <span class="spacer"></span>
             <div class="seg">
-              <button type="button" :class="{ on: rightTab === 'reports' }" @click="rightTab = 'reports'">最新深度研报</button>
-              <button type="button" :class="{ on: rightTab === 'review' }" @click="rightTab = 'review'">Kairoden自我复盘</button>
+              <button type="button" :class="{ on: rightTab === 'reports' }" @click="rightTab = 'reports'">{{ t('cockpit.rightReports') }}</button>
+              <button type="button" :class="{ on: rightTab === 'review' }" @click="rightTab = 'review'">{{ t('cockpit.rightReview') }}</button>
             </div>
             <button
               type="button"
               class="icon-btn pane-collapse-btn"
-              title="折叠右侧面板（全宽查看日程与持仓）"
-              aria-label="折叠右侧面板"
+              :title="t('cockpit.collapseRight')"
+              :aria-label="t('cockpit.collapseRight')"
               @click="collapseRight"
             >
               <PanelRightClose :size="13" />
@@ -569,9 +569,9 @@ onUnmounted(() => {
           <div class="ws-pane-scroll pane-body">
             <template v-if="rightTab === 'reports'">
               <div class="scope-chips">
-                <button type="button" class="chip" :class="{ on: scope === 'all' }" @click="scope = 'all'">全部 · {{ reportCounts.all }}</button>
-                <button type="button" class="chip" :class="{ on: scope === 'stock' }" @click="scope = 'stock'">个股深研 · {{ reportCounts.stock }}</button>
-                <button type="button" class="chip" :class="{ on: scope === 'industry' }" @click="scope = 'industry'">行业与宏观 · {{ reportCounts.industry }}</button>
+                <button type="button" class="chip" :class="{ on: scope === 'all' }" @click="scope = 'all'">{{ t('cockpit.scopeAll', { n: reportCounts.all }) }}</button>
+                <button type="button" class="chip" :class="{ on: scope === 'stock' }" @click="scope = 'stock'">{{ t('cockpit.scopeStock', { n: reportCounts.stock }) }}</button>
+                <button type="button" class="chip" :class="{ on: scope === 'industry' }" @click="scope = 'industry'">{{ t('cockpit.scopeIndustry', { n: reportCounts.industry }) }}</button>
               </div>
 
               <div
@@ -585,7 +585,7 @@ onUnmounted(() => {
                 @keydown.space="onReportCardKeydown($event, item)"
               >
                 <div class="report-top">
-                  <span class="badge" :class="item.scope === 'stock' ? 'accent' : 'info'">{{ item.scope === 'stock' ? '个股深研' : '行业研报' }}</span>
+                  <span class="badge" :class="item.scope === 'stock' ? 'accent' : 'info'">{{ item.scope === 'stock' ? t('cockpit.badgeStock') : t('cockpit.badgeIndustry') }}</span>
                   <RatingBadge v-if="item.rating" :rating="item.rating" />
                   <button v-if="item.stockCode" type="button" class="stock-chip" @click.stop="openChart(item.stockCode)">
                     {{ item.stockName || item.stockCode }}
@@ -597,8 +597,8 @@ onUnmounted(() => {
                 <div class="report-title">{{ item.title }}</div>
                 <div class="report-summary">{{ reportSummary(item) }}</div>
                 <div class="report-actions">
-                  <button type="button" class="btn btn-xs btn-ghost" @click.stop="openReport(item)"><FileText :size="12" /> 阅读研报</button>
-                  <button type="button" class="btn btn-xs btn-ghost" @click.stop="discussReport(item)"><MessageSquare :size="12" /> 提意见</button>
+                  <button type="button" class="btn btn-xs btn-ghost" @click.stop="openReport(item)"><FileText :size="12" /> {{ t('cockpit.readReport') }}</button>
+                  <button type="button" class="btn btn-xs btn-ghost" @click.stop="discussReport(item)"><MessageSquare :size="12" /> {{ t('cockpit.giveFeedback') }}</button>
                 </div>
               </div>
               <EmptyState
