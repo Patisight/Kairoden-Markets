@@ -34,18 +34,36 @@ if (target === 'node') {
 const cachedNode = path.join(cacheDir, `better_sqlite3-${sqliteVer}-${label}-win32-${process.arch}.node`)
 const metaFile = path.join(cacheDir, 'active-abi.txt')
 
+async function downloadPrebuild(urls, outPath) {
+  let lastErr = null
+  for (const url of urls) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        console.log(`[sqlite-abi] Downloading ${url} (attempt ${attempt}) ...`)
+        const res = await fetch(url, { signal: AbortSignal.timeout(45_000) })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length < 10_000) throw new Error(`Truncated archive (${buf.length} bytes)`)
+        fs.writeFileSync(outPath, buf)
+        return
+      } catch (e) {
+        lastErr = e
+        console.warn(`[sqlite-abi] Download failed (${e.message}), trying next source...`)
+      }
+    }
+  }
+  throw lastErr || new Error('All prebuild download sources failed')
+}
+
 if (!fs.existsSync(cachedNode)) {
   const asset = `better-sqlite3-v${sqliteVer}-${label}-win32-${process.arch}.tar.gz`
   const tgz = path.join(cacheDir, asset)
   if (!fs.existsSync(tgz)) {
-    const url = `https://github.com/WiseLibs/better-sqlite3/releases/download/v${sqliteVer}/${asset}`
-    console.log(`[sqlite-abi] Downloading ${url} ...`)
-    const res = await fetch(url)
-    if (!res.ok) {
-      throw new Error(`Failed to download prebuild ${asset}: HTTP ${res.status}`)
-    }
-    const buf = Buffer.from(await res.arrayBuffer())
-    fs.writeFileSync(tgz, buf)
+    const urls = [
+      `https://github.com/WiseLibs/better-sqlite3/releases/download/v${sqliteVer}/${asset}`,
+      `https://registry.npmmirror.com/-/binary/better-sqlite3/v${sqliteVer}/${asset}`
+    ]
+    await downloadPrebuild(urls, tgz)
   }
   const tmp = path.join(cacheDir, `extract-${label}`)
   fs.rmSync(tmp, { recursive: true, force: true })
