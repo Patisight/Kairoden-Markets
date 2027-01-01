@@ -309,13 +309,20 @@ describe('v8 heartbeat reliability, dialectical philosophy evolution, living mem
     expect(countsRes.data.heartbeat).toBeGreaterThanOrEqual(2)
     expect(countsRes.data.backfill).toBeGreaterThanOrEqual(1)
 
-    // Create 3 synthetic upgrade backups so compressOldBackups keeps newest 1 raw and gzips older 2
+    // Create 3 synthetic upgrade backups with explicit distinct mtimes so compressOldBackups keeps newest 1 raw and gzips older 2
     const bDir = running.ctx.config.paths.backupsDir
     fs.mkdirSync(bDir, { recursive: true })
     const dummyContent = Buffer.from('SQLite backup test payload '.repeat(2000))
-    fs.writeFileSync(path.join(bDir, 'pre-v2.9.0-upgrade.db'), dummyContent)
-    fs.writeFileSync(path.join(bDir, 'pre-v0.1.0-upgrade.db'), dummyContent)
-    fs.writeFileSync(path.join(bDir, 'pre-v0.1.0-upgrade.db'), dummyContent)
+    const old1 = path.join(bDir, 'pre-v0.1.0-alpha.1-upgrade.db')
+    const old2 = path.join(bDir, 'pre-v0.1.0-beta.1-upgrade.db')
+    const newest = path.join(bDir, 'pre-v0.1.0-beta.2-upgrade.db')
+    const nowSec = Math.floor(Date.now() / 1000)
+    fs.writeFileSync(old1, dummyContent)
+    fs.utimesSync(old1, nowSec - 300, nowSec - 300)
+    fs.writeFileSync(old2, dummyContent)
+    fs.utimesSync(old2, nowSec - 200, nowSec - 200)
+    fs.writeFileSync(newest, dummyContent)
+    fs.utimesSync(newest, nowSec - 10, nowSec - 10)
 
     const maintRes = await fetch(`${base}/api/storage/maintenance`, {
       method: 'POST',
@@ -325,10 +332,12 @@ describe('v8 heartbeat reliability, dialectical philosophy evolution, living mem
     expect(maintRes.ok).toBe(true)
 
     // Verify older upgrade backups are gzipped & readable while newest remains raw
-    expect(fs.existsSync(path.join(bDir, 'pre-v0.1.0-upgrade.db'))).toBe(true)
-    expect(fs.existsSync(path.join(bDir, 'pre-v2.9.0-upgrade.db.gz'))).toBe(true)
-    expect(fs.existsSync(path.join(bDir, 'pre-v2.9.0-upgrade.db'))).toBe(false)
-    const unzipped = zlib.gunzipSync(fs.readFileSync(path.join(bDir, 'pre-v2.9.0-upgrade.db.gz')))
+    expect(fs.existsSync(newest)).toBe(true)
+    expect(fs.existsSync(`${old1}.gz`)).toBe(true)
+    expect(fs.existsSync(old1)).toBe(false)
+    expect(fs.existsSync(`${old2}.gz`)).toBe(true)
+    expect(fs.existsSync(old2)).toBe(false)
+    const unzipped = zlib.gunzipSync(fs.readFileSync(`${old1}.gz`))
     expect(unzipped.equals(dummyContent)).toBe(true)
 
     // Verify old heartbeat tool payload was compacted in DB AND gzip-archived on disk, while human session stayed intact!
