@@ -21,23 +21,23 @@ data-location.json
 *secret*.json
 *credentials*
 
-# 2. Personal seeds, local vaults & QA feedback reports
-resources/seed/
-.local-data/
-.cache/
-archives/
-backups/
-exports/
-brain/
-测试反馈报告/
+# 2. Personal seeds, local vaults & QA feedback reports (anchored to repo root!)
+/resources/seed/
+/.local-data/
+/.cache/
+/archives/
+/backups/
+/exports/
+/brain/
+/测试反馈报告/
 docs/MIGRATION_2026-*.md
 docs/TEST_REPORT.md
 
 # 3. Node / Electron build & release outputs
-node_modules/
-out/
-dist/
-release/
+/node_modules/
+/out/
+/dist/
+/release/
 *.exe
 *.dmg
 *.AppImage
@@ -45,7 +45,7 @@ release/
 *.zip
 
 # 4. Logs, OS & editor caches
-logs/
+/logs/
 *.log
 *.tmp
 *.tsbuildinfo
