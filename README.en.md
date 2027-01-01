@@ -45,7 +45,11 @@ git clone https://github.com/Patisight/Kairoden-Markets.git
 cd Kairoden-Markets
 npm install
 
-# Launch desktop dev workbench (Windows: start.bat, macOS/Linux: ./start.sh)
+# Launch native desktop app (Windows: double-click start.bat, macOS/Linux: ./start.sh)
+# Automatically ensures Electron runtime, aligns SQLite ABI, builds if needed, and opens the window
+./start.sh   # Windows: start.bat
+
+# Developer hot-reload mode (starts Vite dev server to feed the Electron window)
 npm run dev
 ```
 

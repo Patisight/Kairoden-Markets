@@ -45,7 +45,11 @@ git clone https://github.com/Patisight/Kairoden-Markets.git
 cd Kairoden-Markets
 npm install
 
-# 桌面开发模式（Windows 可双击 start.bat，macOS / Linux 运行 ./start.sh）
+# 启动原生桌面软件（Windows 直接双击 start.bat，macOS / Linux 运行 ./start.sh）
+# 自动补齐 Electron 运行时、对齐 SQLite ABI、按需构建并直接打开桌面窗口
+./start.sh   # Windows 双击 start.bat
+
+# 开发热重载模式（仅开发者使用，会先启动本地 Vite 服务再拉起 Electron 窗口）
 npm run dev
 ```
 
