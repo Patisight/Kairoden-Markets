@@ -25,9 +25,9 @@
     "update:apply": "node scripts/updater.mjs --apply",
     "web": "node scripts/sqlite-abi.mjs node && tsx src/server/cli.ts --open",
     "rebuild": "node scripts/sqlite-abi.mjs electron",
-    "dist:mac": "electron-vite build && electron-builder --mac --arm64 -c.electronDist=node_modules/electron/dist",
-    "pack:win": "node scripts/sqlite-abi.mjs electron && electron-vite build && electron-builder --win --dir -c.electronDist=node_modules/electron/dist",
-    "dist:win": "node scripts/sqlite-abi.mjs electron && electron-vite build && electron-builder --win nsis -c.electronDist=node_modules/electron/dist",
+    "dist:mac": "electron-vite build && electron-builder --mac --arm64 --publish never -c.electronDist=node_modules/electron/dist",
+    "pack:win": "node scripts/sqlite-abi.mjs electron && electron-vite build && electron-builder --win --dir --publish never -c.electronDist=node_modules/electron/dist",
+    "dist:win": "node scripts/sqlite-abi.mjs electron && electron-vite build && electron-builder --win nsis --publish never -c.electronDist=node_modules/electron/dist",
     "release:clean": "node scripts/clean-releases.mjs",
     "server": "tsx src/server/cli.ts"
   },
