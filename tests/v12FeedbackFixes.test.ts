@@ -88,6 +88,7 @@ describe('QA feedback fixes (XH-01..XH-47)', () => {
     const accId = acc.body.data.id as number
 
     // XH-04, XH-06, XH-07, XH-09, XH-10, XH-11, XH-12 parser checks
+    const futureDate = new Date(Date.now() + 7 * 86400_000 + 8 * 3600_000).toISOString().slice(0, 10)
     const badCsv = [
       '成交时间,代码,方向,数量（股）,价格,佣金,印花税',
       '2026-12-21,600000.SH,买入,100,10,5,0',
@@ -97,7 +98,7 @@ describe('QA feedback fixes (XH-01..XH-47)', () => {
       '2026-12-21,600000,买入,100,10,-5,0',
       '2026-12-21,600000,买入,100,10,5,8',
       '2026-02-30,600000,买入,100,10,5,0',
-      '2027-01-02,600000,买入,100,10,5,0'
+      `${futureDate},600000,买入,100,10,5,0`
     ].join('\n')
     const parsed = srv.ctx.trading.parseRealTradesText(badCsv)
     expect(parsed.trades).toHaveLength(1)

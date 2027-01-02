@@ -5,7 +5,7 @@ import { BrainService } from './brain'
 import { MarketService } from './market'
 import { ProviderService } from './providers'
 import { HeartbeatRepository, HeartbeatStateRow } from './heartbeatRepo'
-import { classifyFailure, FailureKind, HeartbeatPlanSlot, IntelRadarPort, RHYTHM_PHASES, RhythmPhase, RhythmService } from './rhythm'
+import { classifyFailure, FailureKind, HeartbeatPlanSlot, IntelRadarPort, RHYTHM_PHASES, RhythmPhase, RhythmService, SummaryTarget } from './rhythm'
 import { TradingService } from './trading'
 import { bjDate, bjDateTime, nowIso, safeJsonParse, today } from './util'
 
@@ -296,6 +296,7 @@ export class HeartbeatService {
       running: this.running.has(userId),
       currentPhase: this.rhythm.currentContextualPhase(),
       lastPhaseDates: safeJsonParse<Record<string, string>>(lastPhaseRow?.last_phase_dates || '{}', {}),
+      summaryStatus: this.rhythm.getSummaryStatus(userId),
       phases: RHYTHM_PHASES,
       agendaStats: this.rhythm.agenda.stats(userId),
       upcomingPlan,
@@ -392,8 +393,8 @@ export class HeartbeatService {
     return this.state(userId)
   }
 
-  private isQuiet(row: HeartbeatStateRow): boolean {
-    return inQuiet(new Date().toISOString(), row.quiet_start, row.quiet_end)
+  private isQuiet(row: HeartbeatStateRow, now = new Date()): boolean {
+    return inQuiet(now.toISOString(), row.quiet_start, row.quiet_end)
   }
 
   preview(userId: number): Record<string, unknown> {
@@ -457,7 +458,9 @@ export class HeartbeatService {
   private async execute(
     userId: number,
     trigger: 'manual' | 'schedule',
-    explicitPhase?: RhythmPhase
+    explicitPhase?: RhythmPhase,
+    summaryTarget?: SummaryTarget | null,
+    now?: Date
   ): Promise<Record<string, unknown>> {
     const row = this.row(userId)
     const beforeWakeAt = row.next_wake_at
@@ -485,6 +488,8 @@ export class HeartbeatService {
           maxSteps: row.max_steps,
           wakeReason: row.next_reason,
           wakePlan: row.next_plan,
+          summaryTarget,
+          now,
           onHeartbeatProgress: {
             onSession: (sid) => {
               sessionId = sid
@@ -500,14 +505,24 @@ export class HeartbeatService {
         error = res.error || ''
         failureKind = res.failureKind
         retryAfterMs = res.retryAfterMs
-        qualityScore = res.quietOk ? 85 : Math.min(100, toolCount * 8 + artifacts.length * 25 + (finalText ? 10 : 0))
-        const pass = res.quietOk || (toolCount >= 2 && (artifacts.length >= 1 || finalText.length > 60))
-        qualityNotes = res.quietOk
-          ? `冷静巡检通过（${res.phase}）：${res.finalText.slice(0, 120)}`
-          : pass
-            ? `通过（${res.phase}）：${toolCount} 次工具调用，${artifacts.length} 个产出`
-            : `待关注（${res.phase}）：${toolCount} 次工具调用，${artifacts.length} 个产出`
-        if (!pass && status === 'done') status = 'low_quality'
+        if (status === 'error' || status === 'stopped') {
+          qualityScore = res.qualityScore != null ? Math.min(45, res.qualityScore) : Math.min(35, toolCount * 2)
+          qualityNotes = res.qualityNotes || `运行${status === 'stopped' ? '已中止' : '失败'}：${error || '未完成'}`
+        } else if (res.qualityScore != null) {
+          qualityScore = res.qualityScore
+          const pass = res.qualityScore >= 70
+          qualityNotes = res.qualityNotes || `交付质检（${res.phase}）：${qualityScore}/100`
+          if (!pass && status === 'done') status = 'low_quality'
+        } else {
+          qualityScore = res.quietOk ? 85 : Math.min(100, toolCount * 6 + artifacts.length * 20 + (finalText.length > 120 ? 15 : 0))
+          const pass = res.quietOk || (toolCount >= 2 && (artifacts.length >= 1 || finalText.length > 60))
+          qualityNotes = res.quietOk
+            ? `冷静巡检通过（${res.phase}）：${res.finalText.slice(0, 120)}`
+            : pass
+              ? `通过（${res.phase}）：${toolCount} 次工具调用，${artifacts.length} 个产出`
+              : `待关注（${res.phase}）：${toolCount} 次工具调用，${artifacts.length} 个产出`
+          if (!pass && status === 'done') status = 'low_quality'
+        }
         if (!res.quietOk && (status === 'done' || status === 'low_quality')) {
           if (row.runs_date === today()) this.repo.incrementToday(userId)
           else this.repo.resetToday(userId, today())
@@ -731,33 +746,38 @@ export class HeartbeatService {
     }
   }
 
-  async tick(): Promise<void> {
+  async tick(now = new Date()): Promise<void> {
     if (this.suspended) return
     if (!this.store.db.open) return
+    const nowMs = now.getTime()
     const rows = this.repo.dueStates()
     for (const row of rows) {
       if (this.suspended || !this.store.db.open) break
       const userId = Number(row.user_id)
       if (this.running.has(userId)) continue
       const backoff = this.repo.getBackoff(userId)
-      if (backoff.cooldownUntil && Date.parse(backoff.cooldownUntil) > Date.now()) continue
-      if (row.next_wake_at && Date.parse(row.next_wake_at) > Date.now()) continue
+      if (backoff.cooldownUntil && Date.parse(backoff.cooldownUntil) > nowMs) continue
       if (row.last_status === 'stopped' && !row.next_wake_at) continue
-      if (this.isQuiet(row)) {
-        if (row.next_wake_at && Date.parse(row.next_wake_at) <= Date.now()) {
+      if (this.isQuiet(row, now)) {
+        if (row.next_wake_at && Date.parse(row.next_wake_at) <= nowMs) {
           const end = row.quiet_end.split(':').map(Number)
-          const now = new Date(Date.now() + 8 * 3600_000)
-          const target = new Date(now)
+          const bjNow = new Date(nowMs + 8 * 3600_000)
+          const target = new Date(bjNow)
           target.setUTCHours(end[0], end[1] || 0, 0, 0)
-          if (target.getTime() <= now.getTime()) target.setUTCDate(target.getUTCDate() + 1)
+          if (target.getTime() <= bjNow.getTime()) target.setUTCDate(target.getUTCDate() + 1)
           this.scheduleNext(userId, target.getTime() - 8 * 3600_000, '安静时段顺延到结束后')
         }
         continue
       }
-      if (row.daily_limit > 0 && row.runs_date === today() && row.runs_today >= row.daily_limit) continue
+      if (row.daily_limit > 0 && row.runs_date === bjDate(now) && row.runs_today >= row.daily_limit) continue
       if (!isProviderReady(this.providers.get())) continue
-      const duePhase = this.rhythm.determineDuePhase(userId)
-      const timeDue = !!(row.next_wake_at && Date.parse(row.next_wake_at) <= Date.now())
+      const dueSummary = this.rhythm.resolveDueSummary(userId, now)
+      // Overdue missed weekly/monthly summaries catch up even if next_wake_at points further out,
+      // as long as backoff cooldown, quiet hours, enabled state, and provider readiness all pass.
+      const isOverdueSummary = !!dueSummary?.catchUp
+      if (!isOverdueSummary && row.next_wake_at && Date.parse(row.next_wake_at) > nowMs) continue
+      const duePhase: RhythmPhase | null = dueSummary ? 'weekly_monthly' : this.rhythm.determineDuePhase(userId, now)
+      const timeDue = !!(row.next_wake_at && Date.parse(row.next_wake_at) <= nowMs)
       let phase: RhythmPhase | undefined = duePhase || undefined
       if (!duePhase && timeDue) {
         try {
@@ -770,7 +790,7 @@ export class HeartbeatService {
       }
       if (duePhase || timeDue) {
         try {
-          await this.execute(userId, 'schedule', phase)
+          await this.execute(userId, 'schedule', phase, dueSummary, now)
         } catch {
           /* next tick retries */
         }

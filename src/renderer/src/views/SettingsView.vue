@@ -50,7 +50,40 @@ const fontScale = ref(100)
 const theme = ref('gold')
 
 const appInfo = computed(() => state.settings?.app || {})
+const isDesktop = computed(() => Boolean(window.kairoden))
 const isAdmin = computed(() => state.user?.role === 'admin')
+const autoLaunchStatus = ref<{
+  supported: boolean
+  isPackaged: boolean
+  platform: string
+  openAtLogin: boolean
+  hasCorrectArgs: boolean
+  wasOpenedAtLogin: boolean
+  execPath: string
+  ok?: boolean
+  error?: string
+} | null>(null)
+const autoLaunchBadge = computed(() => {
+  if (!isDesktop.value) return { text: t('settings.autoLaunch.webUnsupported'), cls: 'flat' }
+  const st = autoLaunchStatus.value
+  if (!st) return null
+  if (!st.isPackaged) return { text: t('settings.autoLaunch.devUnsupported'), cls: 'flat' }
+  if (!st.supported) return { text: t('settings.autoLaunch.webUnsupported'), cls: 'flat' }
+  if (appCfg.autoLaunch && (!st.openAtLogin || !st.hasCorrectArgs)) return { text: t('settings.autoLaunch.mismatch'), cls: 'warn' }
+  if (!appCfg.autoLaunch && st.openAtLogin) return { text: t('settings.autoLaunch.mismatch'), cls: 'warn' }
+  return st.openAtLogin
+    ? { text: t('settings.autoLaunch.registered'), cls: 'ok' }
+    : { text: t('settings.autoLaunch.unregistered'), cls: 'flat' }
+})
+
+async function refreshAutoLaunchStatus(): Promise<void> {
+  if (!window.kairoden?.getAutoLaunchStatus) return
+  try {
+    autoLaunchStatus.value = await window.kairoden.getAutoLaunchStatus()
+  } catch {
+    autoLaunchStatus.value = null
+  }
+}
 const themes = computed(() => [
   { key: 'gold', name: t('settings.theme.gold'), color: '#d3ae5e' },
   { key: 'blue', name: t('settings.theme.blue'), color: '#6ea9e8' },
@@ -164,16 +197,30 @@ async function saveApp(scope = '通用偏好'): Promise<void> {
         : { ...appCfg }
     await put('/settings/app', payload)
     if (isWindowScope || !isMarketScope) {
+      if (window.kairoden?.setAutoLaunch) {
+        try {
+          const res = await window.kairoden.setAutoLaunch(appCfg.autoLaunch)
+          if (typeof res === 'object' && res) {
+            autoLaunchStatus.value = res
+            if (res.ok === false && res.supported) {
+              toast(t('settings.autoLaunch.syncFailed', { reason: res.error || 'OS rejected' }), 'warn', 6000)
+            }
+          }
+        } catch (err) {
+          toast(t('settings.autoLaunch.syncFailed', { reason: (err as Error).message || 'OS rejected' }), 'warn', 6000)
+        }
+      }
       try {
-        await window.kairoden?.setAutoLaunch(appCfg.autoLaunch)
+        await window.kairoden?.setStartMinimized?.(appCfg.startMinimized)
       } catch {
-        toast('系统拒绝修改登录自启（未签名应用可能受系统安全策略限制）', 'warn', 6000)
+        /* ignore */
       }
       try {
         await window.kairoden?.setCloseToTray(appCfg.closeToTray)
       } catch {
         /* ignore */
       }
+      await refreshAutoLaunchStatus()
     }
     await refreshSettings()
     toast(`${scope}已保存`, 'success')
@@ -244,6 +291,7 @@ onMounted(async () => {
   sync()
   tab.value = cleanTab(route.query.tab)
   if (route.query.tab && String(route.query.tab) !== tab.value) syncTabQuery(tab.value)
+  void refreshAutoLaunchStatus()
   void testConnection()
 })
 
@@ -466,9 +514,13 @@ watch(
           </div>
           <div class="card-body">
             <fieldset class="plain-fieldset check-stack" :disabled="!isAdmin">
-              <label class="check"><input v-model="appCfg.autoLaunch" type="checkbox" /> {{ t('settings.autoLaunch') }}</label>
-              <label class="check"><input v-model="appCfg.closeToTray" type="checkbox" /> {{ t('settings.closeToTray') }} ({{ trayLabel }})</label>
-              <label class="check"><input v-model="appCfg.startMinimized" type="checkbox" /> {{ t('settings.startMinimized') }}</label>
+              <div class="row wrap gap6">
+                <label class="check"><input v-model="appCfg.autoLaunch" type="checkbox" :disabled="!isDesktop" /> {{ t('settings.autoLaunch') }}</label>
+                <span v-if="autoLaunchBadge" class="badge" :class="autoLaunchBadge.cls">{{ autoLaunchBadge.text }}</span>
+              </div>
+              <div class="tiny faint" style="margin-top: -4px; line-height: 1.55">{{ t('settings.autoLaunch.hint') }}</div>
+              <label class="check"><input v-model="appCfg.closeToTray" type="checkbox" :disabled="!isDesktop" /> {{ t('settings.closeToTray') }} ({{ trayLabel }})</label>
+              <label class="check"><input v-model="appCfg.startMinimized" type="checkbox" :disabled="!isDesktop" /> {{ t('settings.startMinimized') }}</label>
               <label class="check"><input v-model="appCfg.notifications" type="checkbox" /> {{ t('settings.notifications') }}</label>
               <label class="check">
                 <input v-model="appCfg.preventSleepWhileAutonomous" type="checkbox" />

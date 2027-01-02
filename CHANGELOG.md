@@ -4,6 +4,14 @@
 
 结构化版本与问题台账见 [ISSUES_AND_VERSIONS.json](ISSUES_AND_VERSIONS.json)，详细问题清单见 [docs/ISSUE_LOG.md](docs/ISSUE_LOG.md)。
 
+## [v0.1.0] - 2027-01-02（正式版）
+
+### 新增与优化
+- **开机自启与静默托盘驻留优化（`KM-19`）**：重做 Electron `getAutoLaunchStatus` / `setAutoLaunch`，在 Windows 上显式绑定 `process.execPath` 与 `--autostart` 参数并自动清理旧的无参注册项；每次启动自动校验修复自启路径；新增 `app:set-start-minimized` 同步 `boot-prefs.json`；设置页展示实时系统登记状态徽章（已登记 / 未登记 / 待同步 / 开发模式 / 仅桌面端支持）与失败提示。
+- **周期总结全覆盖与严格交付质检（`KM-18`）**：新增 `src/server/journalPolicy.ts`，补齐年度（`annual`）与季度（`quarterly`）自动总结及错过周期补做（优先级：年 > 季 > 月 > 周补做 > 本周末周）；在总结前注入 SQLite / K 线预计算硬事实数据包与基准双口径对账；重做 `quality_score` 与 7 大模块/篇幅/量化指标/无重复 H2 验收门禁（不达标退回重修，禁止标完成）；`memory_write`/`memory_append` 自动规范化 `journal/` 路径并新增 `upsert_diary_section` 原位更新工具；修复 `/api/diary/tree` 过滤隐藏周/月/年总结的问题，接入 `journal/retrospectives/` 并在日记页新增分类筛选与周期审计告警条。
+- **桌面端黑屏根因修复与启动提速（`KM-16`）**：新增即时品牌启动窗（`splashWindow` + `boot-prefs.json`）、`index.html` 内联启动过渡画面、`%APPDATA%\KairodenMarkets\logs\desktop.log` 诊断日志、`did-fail-load`/看门狗/渲染进程/`NetworkService` 崩溃自动重试与错误页、GPU 异常崩溃自动降级软件渲染；`BrainService` 新增 `reindexIncremental()` 启动增量索引（未变更文档跳过全量 FTS 重建）。
+- **深度研报宽屏阅读区与目录导航（`KM-17`）**：新增 `ReportToc.vue`（支持 `h1–h3` 滚动高亮与跳转），优化 `ResearchView.vue` 右侧阅读区响应式宽度（宽屏侧栏目录 / 窄屏顶部折叠目录）及 `DeepReportModal.vue` 专注阅读弹窗宽度。
+
 ## [v0.1.0-beta.3] - 2027-01-01（抢先体验版）
 
 ### 新增与优化

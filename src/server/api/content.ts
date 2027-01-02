@@ -4,6 +4,7 @@ import path from 'node:path'
 import { AppContext } from '../context'
 import { AuthedRequest, makeAuthMiddleware } from '../auth'
 import { normalizeCode } from '../market'
+import { findMissingPeriods, parseJournalEntry } from '../journalPolicy'
 import { nowIso, safeJsonParse, sha256, today } from '../util'
 
 function ok(res: import('express').Response, data: unknown): void {
@@ -843,8 +844,8 @@ export function createContentRouter(ctx: AppContext): Router {
   const assertCanReadDiary = (u: AuthedRequest['user'], p: string): void => {
     if (isAdminUser(u)) {
       if (p.startsWith('journal/diary/users/')) throw new Error('无权访问其他用户的私人日记')
-      if (!p.startsWith('journal/diary/') && !p.startsWith('journal/heartbeat/')) {
-        throw new Error('只能读取日记目录')
+      if (!p.startsWith('journal/diary/') && !p.startsWith('journal/heartbeat/') && !p.startsWith('journal/retrospectives/')) {
+        throw new Error('只能读取日记与复盘目录')
       }
       return
     }
@@ -904,24 +905,62 @@ export function createContentRouter(ctx: AppContext): Router {
 
 `
 
+  r.get('/diary/coverage', (req: AuthedRequest, res) => {
+    if (!isAdminUser(req.user)) {
+      ok(res, {
+        coverage: { missingSummaries: [], duplicateDates: [], nonCanonicalCount: 0, summaryLine: '周期覆盖正常' },
+        summaryStatus: null
+      })
+      return
+    }
+    ok(res, {
+      coverage: findMissingPeriods(ctx.store, req.user!.id),
+      summaryStatus: ctx.heartbeat.rhythm.getSummaryStatus(req.user!.id)
+    })
+  })
+
   r.get('/diary/tree', (req: AuthedRequest, res) => {
     const rows = isAdminUser(req.user)
       ? (ctx.store.db
           .prepare(
-            "SELECT path, doc_id AS id, title, mtime, bytes FROM brain_docs WHERE (path LIKE 'journal/diary/%' AND path NOT LIKE 'journal/diary/users/%') OR path LIKE 'journal/heartbeat/%' ORDER BY CASE WHEN path LIKE 'journal/heartbeat/%' THEN 1 ELSE 0 END, path DESC"
+            "SELECT path, doc_id AS id, title, mtime, bytes FROM brain_docs WHERE (path LIKE 'journal/diary/%' AND path NOT LIKE 'journal/diary/users/%') OR path LIKE 'journal/heartbeat/%' OR path LIKE 'journal/retrospectives/%'"
           )
-          .all() as { path: string; title: string; mtime: number; bytes: number }[])
+          .all() as { path: string; id: string; title: string; mtime: number; bytes: number }[])
       : (ctx.store.db
           .prepare(
             'SELECT path, doc_id AS id, title, mtime, bytes FROM brain_docs WHERE path LIKE ? ORDER BY path DESC'
           )
-          .all(`${diaryPrefixFor(req.user)}%`) as { path: string; title: string; mtime: number; bytes: number }[])
-    const items = rows.map((r) => {
-      const dm = r.path.match(/(\d{4})-(\d{2})-(\d{2})/)
-      const year = dm ? dm[1] : ''
-      const month = dm ? dm[2] : ''
-      return { ...r, year, month, heartbeat: r.path.startsWith('journal/heartbeat/') }
+          .all(`${diaryPrefixFor(req.user)}%`) as { path: string; id: string; title: string; mtime: number; bytes: number }[])
+    const dailyCounts = new Map<string, number>()
+    const parsedRows = rows.map((r) => {
+      const meta = parseJournalEntry(r.path)
+      if (meta.kind === 'daily' && meta.periodKey) {
+        dailyCounts.set(meta.periodKey, (dailyCounts.get(meta.periodKey) || 0) + 1)
+      }
+      return {
+        ...r,
+        year: meta.year,
+        month: meta.month,
+        quarter: meta.quarter,
+        periodKind: meta.kind,
+        periodKey: meta.periodKey,
+        sortKey: meta.sortKey,
+        heartbeat: meta.heartbeat,
+        retrospective: meta.kind === 'retrospective',
+        nonCanonical: meta.nonCanonical
+      }
     })
+    parsedRows.sort((a, b) => {
+      // Summaries (annual/quarterly/monthly/weekly) and daily diaries sit above heartbeat logs
+      const bucket = (x: typeof a): number => (x.heartbeat ? 1 : 0)
+      if (bucket(a) !== bucket(b)) return bucket(a) - bucket(b)
+      if (a.sortKey !== b.sortKey) return b.sortKey.localeCompare(a.sortKey)
+      return b.path.localeCompare(a.path)
+    })
+    const items = parsedRows.map((item) => ({
+      ...item,
+      duplicateDate: item.periodKind === 'daily' && (dailyCounts.get(item.periodKey) || 0) > 1
+    }))
     ok(res, items)
   })
 

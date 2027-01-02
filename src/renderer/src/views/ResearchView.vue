@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowUpRight,
@@ -7,6 +7,7 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
+  List,
   Maximize2,
   MessageSquare,
   PanelLeftClose,
@@ -18,6 +19,7 @@ import {
 import DeepReportModal from '../components/DeepReportModal.vue'
 import MarkdownView from '../components/MarkdownView.vue'
 import Modal from '../components/Modal.vue'
+import ReportToc, { type TocHeading } from '../components/ReportToc.vue'
 import WorkspaceSubnav from '../components/WorkspaceSubnav.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import PaneRestoreRail from '@/components/ui/PaneRestoreRail.vue'
@@ -67,6 +69,98 @@ const draftsLoading = ref(false)
 const draftSelected = ref<any>(null)
 const draftDoc = ref<any>(null)
 const draftLoading = ref(false)
+
+// Inline reading pane TOC + responsive width tracking
+const TOC_PREF_KEY = 'kairoden.research.tocOpen'
+const readingHostRef = ref<HTMLElement | null>(null)
+const readingScrollRef = ref<HTMLElement | null>(null)
+const draftScrollRef = ref<HTMLElement | null>(null)
+const toc = ref<TocHeading[]>([])
+const tocActiveId = ref('')
+const tocOpen = ref<boolean>((() => {
+  try {
+    return localStorage.getItem(TOC_PREF_KEY) !== 'false'
+  } catch {
+    return true
+  }
+})())
+const readingWidth = ref(1000)
+const tocDocked = computed(() => readingWidth.value >= 960)
+const showToc = computed(() => toc.value.length >= 2 && tocOpen.value)
+let resizeObserver: ResizeObserver | null = null
+
+function toggleToc(): void {
+  tocOpen.value = !tocOpen.value
+  try {
+    localStorage.setItem(TOC_PREF_KEY, String(tocOpen.value))
+  } catch {
+    /* ignore */
+  }
+}
+
+function activeScrollEl(): HTMLElement | null {
+  return mode.value === 'drafts' ? draftScrollRef.value : readingScrollRef.value
+}
+
+async function buildToc(): Promise<void> {
+  await nextTick()
+  const pane = activeScrollEl()
+  const root = pane?.querySelector('.md') as HTMLElement | null
+  if (!root) {
+    toc.value = []
+    tocActiveId.value = ''
+    return
+  }
+  const prefix = mode.value === 'drafts' ? 'rv-draft' : 'rv-rep'
+  const headings = Array.from(root.querySelectorAll<HTMLElement>('h1, h2, h3'))
+  toc.value = headings
+    .map((el, index) => {
+      const id = `${prefix}-sec-${index}`
+      el.id = id
+      return {
+        id,
+        level: Number(el.tagName.substring(1)),
+        text: (el.textContent || '').replace(/\s+/g, ' ').trim()
+      }
+    })
+    .filter((h) => h.text.length > 0)
+  tocActiveId.value = toc.value[0]?.id || ''
+}
+
+function onReadingScroll(): void {
+  const pane = activeScrollEl()
+  if (!pane || !toc.value.length) return
+  const paneTop = pane.getBoundingClientRect().top
+  let current = toc.value[0]?.id || ''
+  for (const h of toc.value) {
+    const el = document.getElementById(h.id)
+    if (!el) continue
+    if (el.getBoundingClientRect().top - paneTop <= 84) current = h.id
+    else break
+  }
+  tocActiveId.value = current
+}
+
+function jumpToHeading(id: string): void {
+  const pane = activeScrollEl()
+  const el = document.getElementById(id)
+  if (!pane || !el) return
+  const offset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top
+  pane.scrollTo({ top: pane.scrollTop + offset - 20, behavior: 'smooth' })
+  tocActiveId.value = id
+}
+
+function bindResizeObserver(): void {
+  resizeObserver?.disconnect()
+  const el = readingHostRef.value
+  if (!el || typeof ResizeObserver === 'undefined') return
+  readingWidth.value = el.getBoundingClientRect().width || readingWidth.value
+  resizeObserver = new ResizeObserver((entries) => {
+    const w = entries[0]?.contentRect?.width
+    if (w && Number.isFinite(w)) readingWidth.value = w
+  })
+  resizeObserver.observe(el)
+}
 
 let timer: number | null = null
 let reportsSeq = 0
@@ -372,9 +466,21 @@ watch(
   }
 )
 
+watch(
+  () => [mode.value, selected.value?.uid, selected.value?.content, draftSelected.value?.path, draftDoc.value?.content] as const,
+  () => {
+    if (mode.value === 'reports' && readingScrollRef.value) readingScrollRef.value.scrollTop = 0
+    if (mode.value === 'drafts' && draftScrollRef.value) draftScrollRef.value.scrollTop = 0
+    void buildToc()
+  }
+)
+watch(readingHostRef, () => bindResizeObserver())
+
 onMounted(async () => {
+  bindResizeObserver()
   await loadReports(false)
   await restoreFromQuery()
+  void buildToc()
   void loadDrafts()
 })
 
@@ -382,6 +488,8 @@ onBeforeUnmount(() => {
   reportsSeq++
   detailSeq++
   draftSeq++
+  resizeObserver?.disconnect()
+  resizeObserver = null
   if (timer) window.clearTimeout(timer)
   timer = null
 })
@@ -490,7 +598,7 @@ onBeforeUnmount(() => {
         @keydown="listPane.onKeydown"
       />
 
-      <div class="card detail-pane split-main">
+      <div ref="readingHostRef" class="card detail-pane split-main">
         <template v-if="selected">
           <div class="card-head reading-head">
             <div class="grow min0">
@@ -508,17 +616,40 @@ onBeforeUnmount(() => {
               <div class="detail-title">{{ selected.title }}</div>
             </div>
             <div class="reading-actions">
-              <button type="button" class="btn btn-sm btn-primary" @click="modalOpen = true"><Maximize2 :size="13" /> 全屏阅读</button>
-              <button type="button" class="btn btn-sm" @click="discussSelected"><MessageSquare :size="13" /> 给 AI 提意见 / 聊这篇研报</button>
+              <button
+                v-if="toc.length >= 2"
+                type="button"
+                class="btn btn-sm"
+                :class="{ 'btn-toc-on': tocOpen }"
+                :aria-expanded="tocOpen"
+                title="显示或收起目录导航"
+                @click="toggleToc"
+              >
+                <List :size="13" /> 目录 <span class="tiny faint num">{{ toc.length }}</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-primary" @click="modalOpen = true"><Maximize2 :size="13" /> 专注阅读</button>
+              <button type="button" class="btn btn-sm" @click="discussSelected"><MessageSquare :size="13" /> 讨论研报</button>
               <button v-if="selected.stockCode" type="button" class="btn btn-sm btn-ghost" @click="router.push('/chart/' + selected.stockCode)">
-                查看 K 线 <ArrowUpRight :size="13" />
+                K 线 <ArrowUpRight :size="13" />
               </button>
             </div>
           </div>
 
-          <div class="detail-body">
-            <div class="detail-inner">
-              <section v-if="hasFive" class="five-card">
+          <div class="detail-layout" :class="{ 'has-docked-toc': showToc && tocDocked }">
+            <aside v-if="showToc && tocDocked" class="detail-toc-rail">
+              <ReportToc :items="toc" :active-id="tocActiveId" variant="sidebar" @select="jumpToHeading" />
+            </aside>
+
+            <div ref="readingScrollRef" class="detail-body" @scroll="onReadingScroll">
+              <div class="detail-inner">
+                <ReportToc
+                  v-if="showToc && !tocDocked"
+                  :items="toc"
+                  :active-id="tocActiveId"
+                  variant="inline"
+                  @select="jumpToHeading"
+                />
+                <section v-if="hasFive" class="five-card">
                 <div class="five-title"><Sparkles :size="15" /> 五步法核心结论</div>
                 <div v-if="overall" class="five-overall">
                   <div class="five-label">综合判断</div>
@@ -559,6 +690,7 @@ onBeforeUnmount(() => {
                     原文链接 <ExternalLink :size="11" />
                   </button>
                 </template>
+              </div>
               </div>
             </div>
           </div>
@@ -641,7 +773,7 @@ onBeforeUnmount(() => {
         @keydown="listPane.onKeydown"
       />
 
-      <div class="card detail-pane split-main">
+      <div ref="readingHostRef" class="card detail-pane split-main">
         <template v-if="draftSelected">
           <div class="card-head reading-head">
             <div class="grow min0">
@@ -654,6 +786,17 @@ onBeforeUnmount(() => {
               <div class="detail-title">{{ draftSelected.title || draftSelected.path }}</div>
             </div>
             <div class="reading-actions">
+              <button
+                v-if="toc.length >= 2"
+                type="button"
+                class="btn btn-sm"
+                :class="{ 'btn-toc-on': tocOpen }"
+                :aria-expanded="tocOpen"
+                title="显示或收起目录导航"
+                @click="toggleToc"
+              >
+                <List :size="13" /> 目录 <span class="tiny faint num">{{ toc.length }}</span>
+              </button>
               <button v-if="draftSelected.fullPath || draftSelected.absPath" type="button" class="btn btn-sm" @click="openLocalPath(draftSelected.fullPath || draftSelected.absPath)">
                 <FolderOpen :size="13" /> 打开本地文件
               </button>
@@ -662,17 +805,29 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <div class="detail-body">
-            <div class="detail-inner">
-              <div v-if="draftLoading" class="loading" style="height: 140px"><span class="spinner"></span> 读取完整 Markdown…</div>
-              <MarkdownView
-                v-else
-                :content="draftDoc?.content || draftDoc?.raw || ''"
-                @open="onOpenLink"
-                @external="openExternalUrl"
-              />
-              <div class="tiny faint mt16">
-                来源：{{ draftSelected.path }} · {{ draftSelected.bytes ? `${draftSelected.bytes} bytes` : '认知档案文档' }}
+          <div class="detail-layout" :class="{ 'has-docked-toc': showToc && tocDocked }">
+            <aside v-if="showToc && tocDocked" class="detail-toc-rail">
+              <ReportToc :items="toc" :active-id="tocActiveId" variant="sidebar" @select="jumpToHeading" />
+            </aside>
+            <div ref="draftScrollRef" class="detail-body" @scroll="onReadingScroll">
+              <div class="detail-inner">
+                <ReportToc
+                  v-if="showToc && !tocDocked"
+                  :items="toc"
+                  :active-id="tocActiveId"
+                  variant="inline"
+                  @select="jumpToHeading"
+                />
+                <div v-if="draftLoading" class="loading" style="height: 140px"><span class="spinner"></span> 读取完整 Markdown…</div>
+                <MarkdownView
+                  v-else
+                  :content="draftDoc?.content || draftDoc?.raw || ''"
+                  @open="onOpenLink"
+                  @external="openExternalUrl"
+                />
+                <div class="tiny faint mt16">
+                  来源：{{ draftSelected.path }} · {{ draftSelected.bytes ? `${draftSelected.bytes} bytes` : '认知档案文档' }}
+                </div>
               </div>
             </div>
           </div>
@@ -914,19 +1069,54 @@ onBeforeUnmount(() => {
   gap: 6px;
   flex: none;
 }
+.btn-toc-on {
+  color: var(--accent-2);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.detail-layout {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.detail-toc-rail {
+  flex: none;
+  width: 224px;
+  min-height: 0;
+  padding: 14px 10px 20px;
+  border-right: 1px solid var(--line);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .detail-body {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   width: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-behavior: smooth;
 }
 .detail-inner {
   width: 100%;
-  max-width: 82ch;
+  max-width: min(1320px, 100%);
   margin: 0 auto;
-  padding: 16px 22px 32px;
-  line-height: 1.72;
+  padding: 18px clamp(20px, 3vw, 44px) 38px;
+  line-height: 1.78;
+}
+.detail-inner :deep(.md h1),
+.detail-inner :deep(.md h2),
+.detail-inner :deep(.md h3) {
+  scroll-margin-top: 20px;
+}
+.detail-inner :deep(.md table) {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
 }
 .pane-empty {
   flex: 1;
@@ -970,8 +1160,8 @@ onBeforeUnmount(() => {
 }
 .five-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
 }
 .five-item {
   padding: 10px 12px;

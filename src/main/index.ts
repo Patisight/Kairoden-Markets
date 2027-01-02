@@ -18,6 +18,7 @@ import {
 import { setLlmFetch } from '../server/llm'
 
 let mainWindow: BrowserWindow | null = null
+let splashWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let running: RunningServer | null = null
 let quitting = false
@@ -27,10 +28,25 @@ let lastNotificationId = 0
 let notificationTimer: NodeJS.Timeout | null = null
 let powerBlockerId: number | null = null
 let powerBlockerTimer: NodeJS.Timeout | null = null
+let pendingShow = false
+let appLoaded = false
+let loadAttempts = 0
+let renderCrashCount = 0
+let gpuCrashCount = 0
+let gpuRelaunching = false
+let gpuDisabled = false
+let loadRetryTimer: NodeJS.Timeout | null = null
+let loadWatchdogTimer: NodeJS.Timeout | null = null
+let activeAppUrl = ''
+const startupMs = Date.now()
+const MAX_LOAD_RETRIES = 4
+const MAX_RENDER_CRASHES = 2
+const DESKTOP_LOG_MAX_BYTES = 512 * 1024
 
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'utf8')
 
 const isDev = !app.isPackaged
+const isAutoStartLaunch = process.argv.includes('--autostart') || process.argv.includes('--hidden')
 const appVersion = app.getVersion()
 type AppLocale = 'zh-CN' | 'en-US'
 let currentLocale: AppLocale = 'zh-CN'
@@ -117,6 +133,251 @@ function trayIcon(): Electron.NativeImage {
  * the SQLite connection is opened. The previous database is kept as a safety copy.
  */
 let startupDataRoot = ''
+
+function desktopLogPath(): string {
+  const root = startupDataRoot || defaultDataRoot('KairodenMarkets')
+  return path.join(root, 'logs', 'desktop.log')
+}
+
+function desktopLog(level: 'INFO' | 'WARN' | 'ERROR', event: string, detail?: unknown): void {
+  try {
+    const file = desktopLogPath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    try {
+      if (fs.existsSync(file) && fs.statSync(file).size > DESKTOP_LOG_MAX_BYTES) {
+        const oldFile = `${file}.old`
+        if (fs.existsSync(oldFile)) fs.rmSync(oldFile, { force: true })
+        fs.renameSync(file, oldFile)
+      }
+    } catch {
+      /* ignore rotation failure */
+    }
+    const extra = detail === undefined ? '' : ` ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`
+    fs.appendFileSync(file, `[${new Date().toISOString()}] [${level}] ${event}${extra}\n`, 'utf8')
+  } catch {
+    /* logging is best-effort */
+  }
+}
+
+interface BootPrefs {
+  locale?: AppLocale
+  startMinimized?: boolean
+}
+
+function bootPrefsFile(): string {
+  return path.join(app.getPath('userData'), 'boot-prefs.json')
+}
+
+function readBootPrefs(): BootPrefs {
+  try {
+    const raw = JSON.parse(fs.readFileSync(bootPrefsFile(), 'utf8')) as BootPrefs
+    return {
+      locale: raw.locale ? normalizeAppLocale(raw.locale) : 'zh-CN',
+      startMinimized: raw.startMinimized === true
+    }
+  } catch {
+    return { locale: 'zh-CN', startMinimized: false }
+  }
+}
+
+function writeBootPrefs(patch: BootPrefs): void {
+  try {
+    const next = { ...readBootPrefs(), ...patch }
+    fs.mkdirSync(path.dirname(bootPrefsFile()), { recursive: true })
+    fs.writeFileSync(bootPrefsFile(), JSON.stringify(next), 'utf8')
+  } catch {
+    /* ignore */
+  }
+}
+
+function gpuFallbackFile(): string {
+  return path.join(app.getPath('userData'), 'gpu-fallback.json')
+}
+
+function readGpuFallback(): { disabled?: boolean; reason?: string } | null {
+  try {
+    return JSON.parse(fs.readFileSync(gpuFallbackFile(), 'utf8')) as { disabled?: boolean; reason?: string }
+  } catch {
+    return null
+  }
+}
+
+function writeGpuFallback(reason: string, exitCode?: number): void {
+  try {
+    fs.mkdirSync(path.dirname(gpuFallbackFile()), { recursive: true })
+    fs.writeFileSync(
+      gpuFallbackFile(),
+      JSON.stringify({
+        disabled: true,
+        reason,
+        exitCode,
+        appVersion,
+        electron: process.versions.electron,
+        at: new Date().toISOString()
+      }),
+      'utf8'
+    )
+  } catch {
+    /* ignore */
+  }
+}
+
+// Configure hardware acceleration BEFORE app.whenReady().
+{
+  const forceEnable = process.argv.includes('--enable-gpu')
+  const forceDisable = process.argv.includes('--disable-gpu') || process.env.KAIRODEN_DISABLE_GPU === '1'
+  const fallback = forceEnable ? null : readGpuFallback()
+  if (forceDisable || fallback?.disabled) {
+    gpuDisabled = true
+    app.disableHardwareAcceleration()
+    desktopLog('WARN', 'gpu.disabled', {
+      source: forceDisable ? 'flag-or-env' : 'auto-fallback',
+      reason: fallback?.reason || 'explicit'
+    })
+  }
+}
+
+function kairodenLogoSvg(size = 56): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="km-sp-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#171b24"/><stop offset="1" stop-color="#0b0e14"/></linearGradient>
+      <linearGradient id="km-sp-g" x1="16" y1="14" x2="42" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e5c577"/><stop offset="1" stop-color="#b98f3f"/></linearGradient>
+      <linearGradient id="km-sp-gl" x1="22" y1="15" x2="52" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7e2a8"/><stop offset="1" stop-color="#d8b25e"/></linearGradient>
+    </defs>
+    <rect x="2.5" y="2.5" width="59" height="59" rx="16" fill="url(#km-sp-bg)" stroke="#dfc27a" stroke-opacity="0.72" stroke-width="2"/>
+    <rect x="15.5" y="15.5" width="6.2" height="33" rx="2.2" fill="url(#km-sp-g)"/>
+    <path d="M21.7 31.2L36.5 15.5H43.4L27.2 32.8H21.7V31.2Z" fill="url(#km-sp-gl)"/>
+    <path d="M26.2 29.8H32.2L43.6 48.5H36.6L26.2 29.8Z" fill="url(#km-sp-g)"/>
+    <path d="M36 37.5L41.6 32.2L45 35.1L50.8 27.6" stroke="url(#km-sp-gl)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="51.2" cy="27.2" r="2.9" fill="url(#km-sp-gl)"/>
+  </svg>`
+}
+
+function escapeHtml(s: string): string {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function splashDataUrl(loc: AppLocale): string {
+  const title = loc === 'en-US' ? 'Kairoden Markets' : '泊见投研'
+  const status = loc === 'en-US' ? 'Starting local data service & cognitive index…' : '正在启动本地数据服务与认知索引…'
+  const html = `<!doctype html><html lang="${loc}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+    html,body{margin:0;height:100%;background:#0c0f14;color:#e9e7e1;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",-apple-system,sans-serif;overflow:hidden;user-select:none;-webkit-app-region:drag}
+    .wrap{height:100%;box-sizing:border-box;border:1px solid rgba(223,194,122,.22);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 38%,rgba(211,174,94,.11),transparent 62%),#0c0f14}
+    .title{font-size:18px;font-weight:600;letter-spacing:.06em;color:#e9e7e1}
+    .status{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;color:#9aa3b2}
+    .ring{width:14px;height:14px;border-radius:999px;border:2px solid rgba(211,174,94,.24);border-top-color:#d3ae5e;animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style></head><body><div class="wrap">${kairodenLogoSvg(58)}<div class="title">${escapeHtml(title)}</div><div class="status"><span class="ring"></span><span>${escapeHtml(status)}</span></div></div></body></html>`
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
+}
+
+function loadErrorDataUrl(loc: AppLocale, targetUrl: string, reason: string): string {
+  const isEn = loc === 'en-US'
+  const title = isEn ? 'Unable to load workspace' : '工作区加载失败'
+  const desc = isEn
+    ? 'The local interface failed to render after several automatic retries. Your personal data is safe.'
+    : '本地界面在多次自动重试后仍未能完成加载，你的个人数据完好无损。'
+  const retryText = isEn ? 'Reload Workspace' : '重新加载'
+  const hint = isEn
+    ? 'Diagnostic log: %APPDATA%\\KairodenMarkets\\logs\\desktop.log'
+    : '诊断日志：%APPDATA%\\KairodenMarkets\\logs\\desktop.log'
+  const safeTarget = escapeHtml(targetUrl)
+  const safeReason = escapeHtml(reason.slice(0, 260))
+  const html = `<!doctype html><html lang="${loc}"><head><meta charset="utf-8"><title>${escapeHtml(appBrandName(loc))}</title><style>
+    html,body{margin:0;height:100%;background:#0c0f14;color:#e9e7e1;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",-apple-system,sans-serif}
+    .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;box-sizing:border-box;text-align:center}
+    h1{margin:4px 0 0;font-size:20px;font-weight:600}
+    p{margin:0;max-width:460px;font-size:13.5px;line-height:1.65;color:#9aa3b2}
+    .code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#d3ae5e;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:8px 12px;border-radius:8px;max-width:540px;word-break:break-word}
+    .btn{margin-top:6px;display:inline-flex;align-items:center;justify-content:center;padding:9px 22px;border-radius:8px;background:#d3ae5e;color:#17120a;text-decoration:none;font-weight:600;font-size:13.5px}
+    .hint{font-size:12px;color:#848e9f}
+  </style></head><body><div class="wrap">${kairodenLogoSvg(54)}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(desc)}</p><div class="code">${safeReason}</div><a class="btn" href="${safeTarget}">${escapeHtml(retryText)}</a><div class="hint">${escapeHtml(hint)}</div></div></body></html>`
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
+}
+
+function clearLoadTimers(): void {
+  if (loadRetryTimer) {
+    clearTimeout(loadRetryTimer)
+    loadRetryTimer = null
+  }
+  if (loadWatchdogTimer) {
+    clearTimeout(loadWatchdogTimer)
+    loadWatchdogTimer = null
+  }
+}
+
+function closeSplash(): void {
+  if (!splashWindow) return
+  const s = splashWindow
+  splashWindow = null
+  try {
+    if (!s.isDestroyed()) s.destroy()
+  } catch {
+    /* ignore */
+  }
+}
+
+function showActiveWindow(): void {
+  const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : splashWindow && !splashWindow.isDestroyed() ? splashWindow : null
+  if (!target) {
+    pendingShow = true
+    return
+  }
+  if (target.isMinimized()) target.restore()
+  target.show()
+  target.focus()
+}
+
+function createSplashWindow(loc: AppLocale): void {
+  if (splashWindow && !splashWindow.isDestroyed()) return
+  const isWin = process.platform === 'win32'
+  const win = new BrowserWindow({
+    width: 420,
+    height: 280,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    center: true,
+    show: false,
+    backgroundColor: '#0c0f14',
+    title: appBrandName(loc),
+    ...(isWin
+      ? {
+          icon: path.join(
+            fs.existsSync(path.join(process.resourcesPath, 'icon.ico'))
+              ? process.resourcesPath
+              : path.join(app.getAppPath(), 'build'),
+            'icon.ico'
+          )
+        }
+      : {}),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  splashWindow = win
+  let splashShown = false
+  const showSplash = (): void => {
+    if (splashShown || win.isDestroyed() || appLoaded || mainWindow?.isVisible()) return
+    splashShown = true
+    win.show()
+  }
+  const fallback = setTimeout(showSplash, 220)
+  win.once('ready-to-show', () => {
+    clearTimeout(fallback)
+    showSplash()
+  })
+  win.once('closed', () => {
+    clearTimeout(fallback)
+    if (splashWindow === win) splashWindow = null
+  })
+  void win.loadURL(splashDataUrl(loc)).catch(() => {
+    /* fallback timer handled */
+  })
+}
 
 function applyPendingRestore(): void {
   const dataRoot = path.resolve(startupDataRoot)
@@ -225,8 +486,7 @@ function updateTrayMenu(): void {
     {
       label: c.open,
       click: () => {
-        mainWindow?.show()
-        mainWindow?.focus()
+        showActiveWindow()
       }
     },
     {
@@ -260,8 +520,7 @@ function createTray(): void {
   tray = new Tray(trayIcon())
   updateTrayMenu()
   tray.on('click', () => {
-    mainWindow?.show()
-    mainWindow?.focus()
+    showActiveWindow()
   })
 }
 
@@ -344,18 +603,107 @@ function startNotificationPoller(): void {
   notificationTimer.unref()
 }
 
-function setAutoLaunch(enabled: boolean): void {
-  if (process.platform !== 'darwin' && process.platform !== 'win32') return
+interface AutoLaunchStatus {
+  supported: boolean
+  isPackaged: boolean
+  platform: string
+  openAtLogin: boolean
+  hasCorrectArgs: boolean
+  wasOpenedAtLogin: boolean
+  execPath: string
+  ok?: boolean
+  error?: string
+}
+
+function getAutoLaunchStatus(): AutoLaunchStatus {
+  const base: AutoLaunchStatus = {
+    supported: (process.platform === 'win32' || process.platform === 'darwin') && app.isPackaged,
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    openAtLogin: false,
+    hasCorrectArgs: false,
+    wasOpenedAtLogin: isAutoStartLaunch,
+    execPath: process.execPath
+  }
+  if (!base.supported) return base
   try {
-    app.setLoginItemSettings({ openAtLogin: enabled })
+    if (process.platform === 'win32') {
+      const withArgs = app.getLoginItemSettings({ path: process.execPath, args: ['--autostart'] })
+      const withoutArgs = app.getLoginItemSettings({ path: process.execPath })
+      const launchMatch = Boolean(
+        withArgs.openAtLogin ||
+          withArgs.executableWillLaunchAtLogin ||
+          (Array.isArray(withArgs.launchItems) && withArgs.launchItems.some((it) => it.enabled))
+      )
+      const legacyMatch = Boolean(withoutArgs.openAtLogin || withoutArgs.executableWillLaunchAtLogin)
+      return {
+        ...base,
+        openAtLogin: launchMatch || legacyMatch,
+        hasCorrectArgs: launchMatch,
+        wasOpenedAtLogin: isAutoStartLaunch || Boolean(withArgs.wasOpenedAtLogin)
+      }
+    }
+    const mac = app.getLoginItemSettings()
+    return {
+      ...base,
+      openAtLogin: Boolean(mac.openAtLogin),
+      hasCorrectArgs: Boolean(mac.openAtLogin),
+      wasOpenedAtLogin: isAutoStartLaunch || Boolean(mac.wasOpenedAtLogin)
+    }
   } catch (e) {
-    console.warn('auto launch not permitted', (e as Error).message)
+    return { ...base, error: (e as Error).message }
+  }
+}
+
+function setAutoLaunch(enabled: boolean): AutoLaunchStatus {
+  const current = getAutoLaunchStatus()
+  if (!current.supported) {
+    return { ...current, ok: false, error: app.isPackaged ? 'unsupported-platform' : 'dev-mode' }
+  }
+  try {
+    if (process.platform === 'win32') {
+      // Clear any stale arg-less entry so disabling removes it cleanly and enabling upgrades to --autostart.
+      app.setLoginItemSettings({ openAtLogin: false, path: process.execPath })
+      if (enabled) {
+        app.setLoginItemSettings({
+          openAtLogin: true,
+          path: process.execPath,
+          args: ['--autostart']
+        })
+      } else {
+        app.setLoginItemSettings({
+          openAtLogin: false,
+          path: process.execPath,
+          args: ['--autostart']
+        })
+      }
+    } else {
+      app.setLoginItemSettings({
+        openAtLogin: enabled,
+        openAsHidden: enabled
+      })
+    }
+    const verified = getAutoLaunchStatus()
+    const ok = enabled ? verified.openAtLogin : !verified.openAtLogin
+    desktopLog('INFO', 'autolaunch.sync', { enabled, ok, openAtLogin: verified.openAtLogin, hasCorrectArgs: verified.hasCorrectArgs })
+    return { ...verified, ok }
+  } catch (e) {
+    const msg = (e as Error).message
+    console.warn('auto launch not permitted', msg)
+    desktopLog('WARN', 'autolaunch.failed', { enabled, error: msg })
+    return { ...current, ok: false, error: msg }
   }
 }
 
 function createWindow(apiBase: string): void {
   const bounds = loadBounds()
   const isMac = process.platform === 'darwin'
+  const targetUrl = process.env.ELECTRON_RENDERER_URL || apiBase
+  activeAppUrl = targetUrl
+  appLoaded = false
+  loadAttempts = 0
+  renderCrashCount = 0
+  clearLoadTimers()
   let fadeTimer: NodeJS.Timeout | null = null
   const clearFadeTimer = (): void => {
     if (fadeTimer) {
@@ -412,14 +760,23 @@ function createWindow(apiBase: string): void {
   mainWindow = win
   let shown = false
   const revealWindow = (): void => {
-    if (shown || win.isDestroyed()) return
+    if (win.isDestroyed()) return
+    const startMinimized = running?.ctx.store.getSetting<boolean>('app.startMinimized', false) === true
+    if ((startMinimized || isAutoStartLaunch) && !pendingShow) {
+      closeSplash()
+      return
+    }
+    if (shown) {
+      closeSplash()
+      return
+    }
     shown = true
-    const startMinimized = running?.ctx.store.getSetting<boolean>('app.startMinimized', false)
-    if (startMinimized) return
+    pendingShow = false
     if (isMac) {
       clearFadeTimer()
       win.setOpacity(0)
       win.show()
+      closeSplash()
       const steps = 8
       let step = 0
       fadeTimer = setInterval(() => {
@@ -438,14 +795,63 @@ function createWindow(apiBase: string): void {
       }, 16)
     } else {
       win.show()
+      closeSplash()
     }
   }
-  const showFallback = setTimeout(revealWindow, 4500)
+  const showFallback = setTimeout(revealWindow, 2500)
   win.once('ready-to-show', () => {
     clearTimeout(showFallback)
     revealWindow()
   })
   win.once('closed', () => clearTimeout(showFallback))
+
+  const showLoadError = (reason: string): void => {
+    clearLoadTimers()
+    revealWindow()
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      desktopLog('ERROR', 'window.show-error-page', { targetUrl, reason })
+      void win.loadURL(loadErrorDataUrl(currentLocale, targetUrl, reason)).catch(() => {
+        /* ignore */
+      })
+    }
+  }
+
+  const attemptLoad = (reason: string): void => {
+    if (quitting || win.isDestroyed() || win.webContents.isDestroyed()) return
+    clearLoadTimers()
+    loadAttempts += 1
+    desktopLog('INFO', 'window.load', { attempt: loadAttempts, targetUrl, reason })
+    loadWatchdogTimer = setTimeout(() => {
+      if (quitting || appLoaded || win.isDestroyed()) return
+      desktopLog('WARN', 'window.load-watchdog-timeout', { attempt: loadAttempts, targetUrl })
+      if (loadAttempts <= MAX_LOAD_RETRIES) {
+        attemptLoad('watchdog-timeout')
+      } else {
+        showLoadError('加载超时（本地服务响应过慢或渲染进程未完成启动）')
+      }
+    }, 8000)
+    void win.loadURL(targetUrl).catch((err: unknown) => {
+      if (quitting || appLoaded || win.isDestroyed()) return
+      const msg = err instanceof Error ? err.message : String(err)
+      desktopLog('WARN', 'window.load-rejected', { attempt: loadAttempts, reason: msg })
+      if (loadAttempts <= MAX_LOAD_RETRIES) {
+        scheduleLoadRetry(`rejected:${msg}`, Math.min(2500, 350 * loadAttempts))
+      } else {
+        showLoadError(msg)
+      }
+    })
+  }
+
+  const scheduleLoadRetry = (reason: string, delayMs: number): void => {
+    if (quitting || appLoaded || win.isDestroyed()) return
+    if (loadRetryTimer) return
+    desktopLog('WARN', 'window.load-retry-scheduled', { attempt: loadAttempts, delayMs, reason })
+    loadRetryTimer = setTimeout(() => {
+      loadRetryTimer = null
+      attemptLoad(reason)
+    }, delayMs)
+  }
+
   win.on('enter-full-screen', () => sendWindowState('window:fullscreen', true))
   win.on('leave-full-screen', () => sendWindowState('window:fullscreen', false))
   win.on('focus', () => sendWindowState('window:focus', true))
@@ -474,7 +880,14 @@ function createWindow(apiBase: string): void {
   })
   win.on('closed', () => {
     clearFadeTimer()
+    clearLoadTimers()
     mainWindow = null
+  })
+  win.on('unresponsive', () => {
+    desktopLog('WARN', 'window.unresponsive', { targetUrl, appLoaded })
+  })
+  win.on('responsive', () => {
+    desktopLog('INFO', 'window.responsive', { targetUrl })
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
@@ -498,14 +911,45 @@ function createWindow(apiBase: string): void {
       e.preventDefault()
     }
   })
+  win.webContents.on('did-finish-load', () => {
+    const loadedUrl = win.webContents.getURL()
+    const targetOrigin = (() => {
+      try {
+        return new URL(targetUrl).origin
+      } catch {
+        return ''
+      }
+    })()
+    if (targetOrigin && loadedUrl.startsWith(targetOrigin)) {
+      appLoaded = true
+      clearLoadTimers()
+      desktopLog('INFO', 'window.did-finish-load', { url: loadedUrl, msFromBoot: Date.now() - startupMs })
+      revealWindow()
+    }
+  })
+  win.webContents.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || quitting) return
+    if (validatedURL.startsWith('data:')) return
+    desktopLog('ERROR', 'window.did-fail-load', { errorCode, errorDescription, validatedURL, attempt: loadAttempts })
+    if (loadAttempts <= MAX_LOAD_RETRIES) {
+      scheduleLoadRetry(`did-fail-load:${errorCode}`, Math.min(2500, 400 * loadAttempts))
+    } else {
+      showLoadError(`${errorDescription || 'ERR_FAILED'} (${errorCode})`)
+    }
+  })
   win.webContents.on('render-process-gone', (_e, details) => {
     console.error('render process gone', details)
+    desktopLog('ERROR', 'render-process-gone', details)
+    if (quitting || details.reason === 'clean-exit') return
+    appLoaded = false
+    renderCrashCount += 1
+    if (renderCrashCount <= MAX_RENDER_CRASHES) {
+      scheduleLoadRetry(`render-process-gone:${details.reason}`, 600)
+    } else {
+      showLoadError(`渲染进程异常退出（${details.reason}）`)
+    }
   })
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void win.loadURL(apiBase)
-  }
+  attemptLoad('initial')
 }
 
 function buildMenu(): void {
@@ -754,9 +1198,15 @@ function registerIpc(apiBase: string, dataRoot: string): void {
       }
     }
   )
+  ipcMain.handle('app:get-auto-launch-status', () => getAutoLaunchStatus())
   ipcMain.handle('app:set-auto-launch', (_e, enabled: boolean) => {
-    setAutoLaunch(!!enabled)
+    const status = setAutoLaunch(!!enabled)
     running?.ctx.store.setSetting('app.autoLaunch', !!enabled)
+    return status
+  })
+  ipcMain.handle('app:set-start-minimized', (_e, enabled: boolean) => {
+    running?.ctx.store.setSetting('app.startMinimized', !!enabled)
+    writeBootPrefs({ startMinimized: !!enabled })
     return !!enabled
   })
   ipcMain.handle('app:set-close-to-tray', (_e, enabled: boolean) => {
@@ -766,6 +1216,7 @@ function registerIpc(apiBase: string, dataRoot: string): void {
   ipcMain.handle('app:set-locale', (_e, rawLocale: string) => {
     currentLocale = normalizeAppLocale(rawLocale)
     running?.ctx.store.setSetting('ui.locale', currentLocale)
+    writeBootPrefs({ locale: currentLocale })
     buildMenu()
     updateTrayMenu()
     return currentLocale
@@ -811,19 +1262,51 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
+    pendingShow = true
+    showActiveWindow()
+  })
+
+  app.on('child-process-gone', (_e, details) => {
+    desktopLog('ERROR', 'child-process-gone', {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode,
+      name: details.name,
+      serviceName: details.serviceName
+    })
+    if (quitting) return
+    if (details.type === 'GPU' && details.reason !== 'clean-exit') {
+      gpuCrashCount += 1
+      const earlyCrash = Date.now() - startupMs < 45_000
+      if (!gpuDisabled && !gpuRelaunching && (earlyCrash || gpuCrashCount >= 2)) {
+        gpuRelaunching = true
+        writeGpuFallback(details.reason, details.exitCode)
+        desktopLog('WARN', 'gpu.auto-fallback-relaunch', { gpuCrashCount, earlyCrash, reason: details.reason })
+        quitting = true
+        app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--enable-gpu') })
+        app.quit()
+      }
+      return
+    }
+    const isNetworkService =
+      details.type === 'Utility' &&
+      (/network/i.test(String(details.name || '')) || /network/i.test(String(details.serviceName || '')))
+    if (isNetworkService && !appLoaded && activeAppUrl && mainWindow && !mainWindow.isDestroyed()) {
+      if (loadAttempts <= MAX_LOAD_RETRIES && !loadRetryTimer) {
+        loadRetryTimer = setTimeout(() => {
+          loadRetryTimer = null
+          if (!quitting && !appLoaded && mainWindow && !mainWindow.isDestroyed()) {
+            desktopLog('INFO', 'window.reload-after-network-crash', { activeAppUrl })
+            void mainWindow.loadURL(activeAppUrl).catch(() => {
+              /* handled by did-fail-load / watchdog */
+            })
+          }
+        }, 500)
+      }
     }
   })
 
   app.whenReady().then(async () => {
-    // Route LLM requests through Electron net.fetch so macOS/Windows system proxies,
-    // PAC scripts, and system DNS are respected natively.
-    if (typeof net?.fetch === 'function') {
-      setLlmFetch((url, init) => net.fetch(String(url), init as Parameters<typeof net.fetch>[1]))
-    }
     const osDefaultRoot = defaultDataRoot('KairodenMarkets')
     const resolved = resolveDataRootInfo(osDefaultRoot)
     const dataRoot = resolved.dataRoot
@@ -833,6 +1316,27 @@ if (!gotLock) {
       return
     }
     startupDataRoot = dataRoot
+    desktopLog('INFO', 'app.start', {
+      version: appVersion,
+      electron: process.versions.electron,
+      node: process.versions.node,
+      platform: process.platform,
+      arch: process.arch,
+      gpuDisabled
+    })
+
+    const bootPrefs = readBootPrefs()
+    currentLocale = normalizeAppLocale(bootPrefs.locale || 'zh-CN')
+    const silentBoot = isAutoStartLaunch || bootPrefs.startMinimized === true
+    if (!silentBoot) {
+      createSplashWindow(currentLocale)
+    }
+
+    // Route LLM requests through Electron net.fetch so macOS/Windows system proxies,
+    // PAC scripts, and system DNS are respected natively.
+    if (typeof net?.fetch === 'function') {
+      setLlmFetch((url, init) => net.fetch(String(url), init as Parameters<typeof net.fetch>[1]))
+    }
     applyPendingRestore()
     const resourcesDir = isDev ? path.join(app.getAppPath(), 'resources') : process.resourcesPath
     const staticDir = path.join(app.getAppPath(), 'out/renderer')
@@ -865,10 +1369,13 @@ if (!gotLock) {
       }
     }
     if (!running) {
+      closeSplash()
+      desktopLog('ERROR', 'server.start-failed', startError?.message || 'unknown')
       dialog.showErrorBox('Kairoden Markets 启动失败', startError?.message || '本地数据服务启动失败')
       app.quit()
       return
     }
+    desktopLog('INFO', 'server.ready', { url: running.url, msFromBoot: Date.now() - startupMs })
     powerMonitor.on('suspend', () => {
       try {
         running?.ctx.heartbeat.setSuspended(true)
@@ -893,19 +1400,25 @@ if (!gotLock) {
     })
     const apiBase = running.url
     currentLocale = normalizeAppLocale(running.ctx.store.getSetting<string>('ui.locale', 'zh-CN'))
+    const startMinimizedPref = running.ctx.store.getSetting<boolean>('app.startMinimized', false) === true
+    writeBootPrefs({ locale: currentLocale, startMinimized: startMinimizedPref })
     registerIpc(apiBase, dataRoot)
     buildMenu()
     createTray()
     startNotificationPoller()
     startPowerSaveBlockerMonitor()
     const autoLaunch = running.ctx.store.getSetting<boolean>('app.autoLaunch', false)
-    if (autoLaunch) setAutoLaunch(true)
+    if (app.isPackaged) {
+      setAutoLaunch(!!autoLaunch)
+    }
     createWindow(apiBase)
     app.on('activate', () => {
-      if (mainWindow) mainWindow.show()
+      if (mainWindow) showActiveWindow()
       else createWindow(apiBase)
     })
   }).catch((err: unknown) => {
+    closeSplash()
+    desktopLog('ERROR', 'app.whenReady-failed', err instanceof Error ? err.stack || err.message : String(err))
     dialog.showErrorBox('Kairoden Markets 启动失败', err instanceof Error ? err.message : String(err))
     app.quit()
   })
@@ -916,6 +1429,8 @@ if (!gotLock) {
     event.preventDefault()
     if (shutdownInFlight) return
     shutdownInFlight = true
+    clearLoadTimers()
+    closeSplash()
     saveBounds()
     stopBackgroundHelpers()
     const srv = running

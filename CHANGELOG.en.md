@@ -2,7 +2,15 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
-Structured version and issue records are tracked in [ISSUES_AND_VERSIONS.json](ISSUES_AND_VERSIONS.json), and detailed issue history is in [docs/ISSUE_LOG.md](docs/ISSUE_LOG.md).
+Structured version and issue records are tracked in [ISSUES_AND_VERSIONS.json](ISSUES_AND_VERSIONS.json), and detailed issue history is in [docs/ISSUE_LOG.en.md](docs/ISSUE_LOG.en.md).
+
+## [v0.1.0] - 2027-01-02 (Stable Release)
+
+### Added & Improved
+- **OS-Synced Auto-Launch & Silent Tray Boot (`KM-19`)**: Upgraded Electron `getAutoLaunchStatus` / `setAutoLaunch` to register `process.execPath` with `--autostart` on Windows, clean up stale arg-less entries, self-repair registration on launch, sync `startMinimized` to `boot-prefs.json`, and show live OS registration status badges plus failure warnings in Settings.
+- **Full Periodic Summary Engine & Deliverable Quality Gate (`KM-18`)**: Added `src/server/journalPolicy.ts`, extending scheduling and catch-up to `annual` and `quarterly` summaries (`annual > quarterly > monthly > weekly`), injecting deterministic SQLite/K-line fact packs with dual benchmark checks, enforcing strict 7-pillar/length/metrics/no-duplicate-H2 quality audits with real `quality_score`, canonicalizing `journal/` paths, adding `upsert_diary_section`, fixing `/api/diary/tree` period parsing (including `journal/retrospectives/`), and adding kind filters plus missing-period alerts in DiaryView.
+- **Desktop Black-Screen Fix & Fast Incremental Boot (`KM-16`)**: Added an instant branded splash window (`boot-prefs.json`), inline `index.html` preboot splash, rotating `desktop.log`, retry/recovery handlers for `did-fail-load`, watchdog timeout, `render-process-gone`, `NetworkService` crashes, automatic GPU software-rendering fallback, and `BrainService.reindexIncremental()` for fast startup.
+- **Wide Deep-Report Reader & Table of Contents (`KM-17`)**: Added `ReportToc.vue` (`h1–h3` scroll-spy & jump), widened `ResearchView.vue` responsive reading layout (docked rail / collapsible inline TOC), and expanded `DeepReportModal.vue`.
 
 ## [v0.1.0-beta.3] - 2027-01-01 (Early Access)
 

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-**Version**: `v0.1.0-beta.3` (Early Access) · **Chinese Name**: 泊见投研 · **License**: [MITNC-1.0](LICENSE) · **Family**: Patisight (泊见科技) Kairoden AI Suite (sister project: [Kairoden Lab](https://github.com/Patisight/Kairoden-Lab))
+**Version**: `v0.1.0` (Stable) · **Chinese Name**: 泊见投研 · **License**: [MITNC-1.0](LICENSE) · **Family**: Patisight (泊见科技) Kairoden AI Suite (sister project: [Kairoden Lab](https://github.com/Patisight/Kairoden-Lab))
 
 **Kairoden Markets** is an open-source, local-first AI investment research and simulated trading workbench. It combines a verifiable SQLite ledger, a hierarchical Markdown cognitive vault (AI Brain), autonomous scheduling, structured deep research, and anti-bloat memory governance — allowing an AI investor to operate and evolve independently over the long term.
 

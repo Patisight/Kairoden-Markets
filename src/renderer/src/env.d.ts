@@ -22,7 +22,29 @@ interface KairodenBridge {
   relaunch: () => Promise<void>
   downloadAndInstallUpdate: (payload: { url: string; fileName: string; expectedSha256: string; version?: string }) => Promise<{ ok: boolean; message: string; path?: string }>
   onUpdateProgress: (cb: (data: { phase: string; received?: number; total?: number; percent?: number; message?: string }) => void) => () => void
-  setAutoLaunch: (enabled: boolean) => Promise<boolean>
+  getAutoLaunchStatus: () => Promise<{
+    supported: boolean
+    isPackaged: boolean
+    platform: string
+    openAtLogin: boolean
+    hasCorrectArgs: boolean
+    wasOpenedAtLogin: boolean
+    execPath: string
+    ok?: boolean
+    error?: string
+  }>
+  setAutoLaunch: (enabled: boolean) => Promise<boolean | {
+    supported: boolean
+    isPackaged: boolean
+    platform: string
+    openAtLogin: boolean
+    hasCorrectArgs: boolean
+    wasOpenedAtLogin: boolean
+    execPath: string
+    ok?: boolean
+    error?: string
+  }>
+  setStartMinimized: (enabled: boolean) => Promise<boolean>
   setCloseToTray: (enabled: boolean) => Promise<boolean>
   setLocale: (locale: 'zh-CN' | 'en-US') => Promise<string>
   notify: (title: string, body?: string) => Promise<boolean>

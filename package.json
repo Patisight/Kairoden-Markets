@@ -1,6 +1,6 @@
 {
   "name": "kairoden-markets",
-  "version": "0.1.0-beta.3",
+  "version": "0.1.0",
   "description": "泊见投研 · Kairoden Markets — Local-first autonomous AI investment & trading workbench (by 泊见科技 / Patisight)",
   "main": "out/main/index.js",
   "author": "Kairoden Markets Contributors",

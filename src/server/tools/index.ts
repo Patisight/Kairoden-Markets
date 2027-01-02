@@ -154,6 +154,7 @@ const AIDE_BLOCKED_TOOLS = new Set([
   'add_prediction',
   'resolve_prediction',
   'record_retrospective',
+  'upsert_diary_section',
   'record_mentor_exchange',
   'schedule_heartbeat',
   'add_research_task',

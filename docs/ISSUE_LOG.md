@@ -19,4 +19,8 @@
 | KM-13 | `v0.1.0-beta.3` | 高 | 软件内缺少中英文分离与双语切换 | **已解决**：新增 `src/renderer/src/i18n/zh-CN.ts`（泊见投研）与 `en-US.ts`（Kairoden Markets），登录页/侧栏/设置页一键切换，同步 Electron 菜单与托盘 |
 | KM-14 | `v0.1.0-beta.3` | 高 | 侧栏品牌裁切、顶栏挤占与经典 K 图标重构 | **已解决**：重绘 `KairodenLogo.vue` 黑金实心 K 图标，调整侧栏 `218px`/顶栏 `48px`（同步 `titleBarOverlay`），加响应式断点与慢启动提示 |
 | KM-15 | `v0.1.0-beta.3` | 中 | 双语文档分离与一致性校验门禁 | **已解决**：拆分 `COMPATIBILITY.md`/`.en.md` 与 `RELEASE_NOTES.md`/`.en.md`，新增 `docs/ISSUE_LOG.en.md`，`hygiene-check` 与测试自动拦截缺漏 |
-| KM-16 | 规划中 | 低 | 剩余深度业务子页面全量英文化、代码签名证书与 macOS `.dmg` | **待后续迭代**：开源暂不购买签名证书，macOS 用户优先使用纯网页模式 |
+| KM-16 | `v0.1.0` | 高 | 桌面端冷启动暗窗、偶发黑屏无自愈与全量索引卡顿 | **已解决**：新增即时启动窗、内联首屏、`desktop.log`、`did-fail-load`/`NetworkService`/渲染进程重试与错误页、GPU 自动降级，以及 `BrainService.reindexIncremental()` |
+| KM-17 | `v0.1.0` | 中 | 深度研报阅读区偏窄、缺少直接目录导航 | **已解决**：新增 `ReportToc.vue`，放宽 `ResearchView.vue` 与 `DeepReportModal.vue` 响应式宽度，宽屏常驻目录/窄屏顶部折叠目录 |
+| KM-18 | `v0.1.0` | 高 | 周/月/季/年总结漏做、隐身、路径混乱与交付质检虚高 | **已解决**：新增 `journalPolicy.ts`，补齐年/季调度与预计算数据包、7 大模块质检门禁、真实 `quality_score`、路径规范化、`upsert_diary_section`、`/api/diary/tree` 解析修复及周期审计告警条 |
+| KM-19 | `v0.1.0` | 高 | 登录自启动缺少状态校验、`--autostart` 静默驻留与路径自修复 | **已解决**：Windows 显式绑定 `process.execPath` 与 `--autostart` 并清理无参旧项，启动自动校验修复，新增 `getAutoLaunchStatus` / `setStartMinimized` 及设置页实时状态徽章 |
+| KM-20 | 规划中 | 低 | 剩余深度业务子页面全量英文化、代码签名证书与 macOS `.dmg` | **待后续迭代**：开源暂不购买签名证书，macOS 用户优先使用纯网页模式 |

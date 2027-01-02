@@ -13,7 +13,8 @@
 
 | Version | Node.js | Electron | Database / Brain Root | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `v0.1.0-beta.3` | `22+` | `42.11.x` | `kairoden-markets.db` · Root `v6` | Current Early Access (UI polish, zh/en switcher, classic K emblem) |
+| `v0.1.0` | `22+` | `42.11.x` | `kairoden-markets.db` · Root `v6` | **Current Stable**: Auto-launch optimization, black-screen fix & fast boot, wide reader TOC, full summary engine & quality gate |
+| `v0.1.0-beta.3` | `22+` | `42.11.x` | `kairoden-markets.db` · Root `v6` | Superseded by `v0.1.0` |
 | `v0.1.0-beta.2` | `22+` | `42.11.x` | `kairoden-markets.db` · Root `v6` | Superseded by `v0.1.0-beta.3` |
 | `v0.1.0-beta.1` | `22+` | `42.11.x` | `kairoden-markets.db` · Root `v6` | Superseded by `v0.1.0-beta.2` |
 

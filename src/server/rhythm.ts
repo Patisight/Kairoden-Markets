@@ -8,6 +8,14 @@ import { RateLimitError } from './llm'
 import { MarketService } from './market'
 import { ProviderService } from './providers'
 import { TradingService } from './trading'
+import {
+  auditSummaryArtifact,
+  buildPeriodFactPack,
+  CoverageReport,
+  findArtifactForPeriod,
+  findMissingPeriods,
+  SummaryKind
+} from './journalPolicy'
 import { bjDate, bjDateTime, nowIso, safeJsonParse, today } from './util'
 
 export type RhythmPhase =
@@ -93,6 +101,26 @@ export const RHYTHM_PHASES: RhythmPhaseMeta[] = [
 ]
 
 const RESEARCH_PULSE_LABEL = '深度投研脉冲'
+const MAX_SUMMARY_ATTEMPTS_PER_DAY = 2
+
+export interface SummaryTarget {
+  kind: SummaryKind
+  periodKey: string
+  startDate: string
+  endDate: string
+  canonicalPath: string
+  catchUp: boolean
+}
+
+export interface SummaryStatus {
+  lastWeeklySummary: string | null
+  lastMonthlySummary: string | null
+  lastQuarterlySummary: string | null
+  lastAnnualSummary: string | null
+  pendingSummary: SummaryTarget | null
+  attemptsToday: Record<string, number>
+  coverage?: CoverageReport
+}
 
 export interface HeartbeatPlanSlot {
   at: string
@@ -160,10 +188,22 @@ export function phaseLabel(phase: RhythmPhase): string {
   return RHYTHM_PHASES.find((p) => p.id === phase)?.label || phase
 }
 
-function phaseTimeoutMs(phase: RhythmPhase): number {
+function phaseTimeoutMs(phase: RhythmPhase, summaryKind?: SummaryKind | null): number {
+  if (phase === 'weekly_monthly') {
+    if (summaryKind === 'annual' || summaryKind === 'quarterly') return 1_200_000
+    if (summaryKind === 'monthly') return 900_000
+    return 720_000
+  }
   if (phase === 'evening_research' || phase === 'research_pulse') return 900_000
-  if (phase === 'pre_market' || phase === 'post_close' || phase === 'weekly_monthly') return 600_000
+  if (phase === 'pre_market' || phase === 'post_close') return 600_000
   return 480_000
+}
+
+function summaryKindLabel(kind: SummaryKind): string {
+  if (kind === 'annual') return '年度'
+  if (kind === 'quarterly') return '季度'
+  if (kind === 'monthly') return '月度'
+  return '周度'
 }
 
 function hhmmToMinutes(s: string): number {
@@ -184,19 +224,84 @@ function withinQuiet(s: string, quietStart: string, quietEnd: string): boolean {
   return mins >= start || mins < end
 }
 
+export function isoWeekOf(bjDateStr: string): { isoWeek: string; startDate: string; endDate: string } {
+  const [y, m, d] = bjDateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1))
+  const isoDay = dt.getUTCDay() || 7
+  const mon = new Date(dt)
+  mon.setUTCDate(dt.getUTCDate() + 1 - isoDay)
+  const sun = new Date(mon)
+  sun.setUTCDate(mon.getUTCDate() + 6)
+  const thu = new Date(mon)
+  thu.setUTCDate(mon.getUTCDate() + 3)
+  const isoYear = thu.getUTCFullYear()
+  const yearStart = Date.UTC(isoYear, 0, 1)
+  const week = Math.ceil(((thu.getTime() - yearStart) / 86400_000 + 1) / 7)
+  return {
+    isoWeek: `${isoYear}-W${String(week).padStart(2, '0')}`,
+    startDate: mon.toISOString().slice(0, 10),
+    endDate: sun.toISOString().slice(0, 10)
+  }
+}
+
+export function previousIsoWeekOf(now = new Date()): { isoWeek: string; startDate: string; endDate: string } {
+  const bj = new Date(now.getTime() + 8 * 3600_000)
+  bj.setUTCDate(bj.getUTCDate() - 7)
+  return isoWeekOf(bj.toISOString().slice(0, 10))
+}
+
+export function previousMonthOf(now = new Date()): { month: string; startDate: string; endDate: string } {
+  const bj = new Date(now.getTime() + 8 * 3600_000)
+  let year = bj.getUTCFullYear()
+  let month = bj.getUTCMonth() // 0-indexed current month; numerically equals 1-indexed previous month
+  if (month === 0) {
+    year -= 1
+    month = 12
+  }
+  const mm = String(month).padStart(2, '0')
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return {
+    month: `${year}-${mm}`,
+    startDate: `${year}-${mm}-01`,
+    endDate: `${year}-${mm}-${String(lastDay).padStart(2, '0')}`
+  }
+}
+
+export function previousQuarterOf(now = new Date()): { quarterKey: string; startDate: string; endDate: string } {
+  const bj = new Date(now.getTime() + 8 * 3600_000)
+  let year = bj.getUTCFullYear()
+  let quarter = Math.ceil((bj.getUTCMonth() + 1) / 3) - 1
+  if (quarter === 0) {
+    year -= 1
+    quarter = 4
+  }
+  const startMonth = String((quarter - 1) * 3 + 1).padStart(2, '0')
+  const endMonthNum = quarter * 3
+  const endMonth = String(endMonthNum).padStart(2, '0')
+  const lastDay = new Date(Date.UTC(year, endMonthNum, 0)).getUTCDate()
+  return {
+    quarterKey: `${year}-Q${quarter}`,
+    startDate: `${year}-${startMonth}-01`,
+    endDate: `${year}-${endMonth}-${String(lastDay).padStart(2, '0')}`
+  }
+}
+
+export function previousYearOf(now = new Date()): { year: string; startDate: string; endDate: string } {
+  const bj = new Date(now.getTime() + 8 * 3600_000)
+  const y = bj.getUTCFullYear() - 1
+  return {
+    year: String(y),
+    startDate: `${y}-01-01`,
+    endDate: `${y}-12-31`
+  }
+}
+
 function bjClock(d = new Date()): { date: string; dayOfWeek: number; hhmm: number; isoWeek: string } {
   const bj = new Date(d.getTime() + 8 * 3600_000)
   const date = bj.toISOString().slice(0, 10)
   const dayOfWeek = bj.getUTCDay()
   const hhmm = bj.getUTCHours() * 60 + bj.getUTCMinutes()
-  // ISO-8601 week numbering: shift to Thursday of the same ISO week.
-  const thu = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()))
-  const isoDay = thu.getUTCDay() || 7
-  thu.setUTCDate(thu.getUTCDate() + 4 - isoDay)
-  const isoYear = thu.getUTCFullYear()
-  const yearStart = Date.UTC(isoYear, 0, 1)
-  const week = Math.ceil(((thu.getTime() - yearStart) / 86400_000 + 1) / 7)
-  const isoWeek = `${isoYear}-W${String(week).padStart(2, '0')}`
+  const { isoWeek } = isoWeekOf(date)
   return { date, dayOfWeek, hhmm, isoWeek }
 }
 
@@ -492,18 +597,253 @@ export class RhythmService {
     }
   }
 
-  determineDuePhase(userId: number, now = new Date()): RhythmPhase | null {
-    const { date, dayOfWeek, hhmm, isoWeek } = bjClock(now)
+  private readPhaseDates(userId: number): Record<string, string> {
     const row = this.store.db.prepare('SELECT last_phase_dates FROM heartbeat_state WHERE user_id = ?').get(userId) as
       | { last_phase_dates?: string | null }
       | undefined
-    const done = safeJsonParse<Record<string, string>>(row?.last_phase_dates || '{}', {})
+    return safeJsonParse<Record<string, string>>(row?.last_phase_dates || '{}', {})
+  }
 
-    // Weekend review (Sat/Sun 10:00+)
-    if (dayOfWeek === 0 || dayOfWeek === 6) {
-      if (hhmm >= 10 * 60 && done.weekly_monthly !== isoWeek) return 'weekly_monthly'
-      return null
+  private writePhaseDates(userId: number, map: Record<string, string>): void {
+    this.store.db
+      .prepare('UPDATE heartbeat_state SET last_phase_dates = ? WHERE user_id = ?')
+      .run(JSON.stringify(map), userId)
+  }
+
+  private readSummaryAttempts(userId: number, bjToday: string): Record<string, number> {
+    const raw = this.store.getSetting<Record<string, { date?: string; count?: number }>>(
+      `heartbeat.summary_attempts.${userId}`,
+      {}
+    )
+    const out: Record<string, number> = {}
+    if (raw && typeof raw === 'object') {
+      for (const [key, entry] of Object.entries(raw)) {
+        if (entry?.date === bjToday && Number(entry?.count) > 0) {
+          out[key] = Number(entry.count)
+        }
+      }
     }
+    return out
+  }
+
+  private recordSummaryAttempt(userId: number, periodKey: string, bjToday: string, reset = false): void {
+    const raw = this.store.getSetting<Record<string, { date?: string; count?: number }>>(
+      `heartbeat.summary_attempts.${userId}`,
+      {}
+    )
+    const next: Record<string, { date: string; count: number }> = {}
+    for (const [k, v] of Object.entries(raw || {})) {
+      if (v?.date === bjToday && Number(v?.count) > 0 && k !== periodKey) {
+        next[k] = { date: bjToday, count: Number(v.count) }
+      }
+    }
+    if (!reset) {
+      const prevCount = raw?.[periodKey]?.date === bjToday ? Number(raw[periodKey].count || 0) : 0
+      next[periodKey] = { date: bjToday, count: prevCount + 1 }
+    }
+    this.store.setSetting(`heartbeat.summary_attempts.${userId}`, next)
+  }
+
+  findWeeklySummaryArtifact(isoWeek: string): string | null {
+    return findArtifactForPeriod(this.store, 'weekly', isoWeek)
+  }
+
+  findMonthlySummaryArtifact(month: string): string | null {
+    return findArtifactForPeriod(this.store, 'monthly', month)
+  }
+
+  findQuarterlySummaryArtifact(quarterKey: string): string | null {
+    return findArtifactForPeriod(this.store, 'quarterly', quarterKey)
+  }
+
+  findAnnualSummaryArtifact(year: string): string | null {
+    return findArtifactForPeriod(this.store, 'annual', year)
+  }
+
+  findSummaryArtifact(kind: SummaryKind, periodKey: string): string | null {
+    return findArtifactForPeriod(this.store, kind, periodKey)
+  }
+
+  hasActivityUpTo(userId: number, endDate: string): boolean {
+    const checks: [string, unknown[]][] = [
+      ['SELECT 1 FROM account_snapshots WHERE user_id = ? AND date <= ? LIMIT 1', [userId, endDate]],
+      ['SELECT 1 FROM trades WHERE user_id = ? AND trade_date <= ? LIMIT 1', [userId, endDate]],
+      ["SELECT 1 FROM rhythm_runs WHERE user_id = ? AND run_date <= ? AND status = 'done' LIMIT 1", [userId, endDate]]
+    ]
+    for (const [sql, params] of checks) {
+      try {
+        if (this.store.db.prepare(sql).get(...params)) return true
+      } catch {
+        /* ignore missing optional rows */
+      }
+    }
+    try {
+      const diaryRows = this.store.db
+        .prepare("SELECT path FROM brain_docs WHERE path LIKE 'journal/diary/%'")
+        .all() as { path: string }[]
+      for (const r of diaryRows) {
+        const m = r.path.match(/(\d{4}-\d{2}-\d{2})\.md$/)
+        if (m && m[1] <= endDate) return true
+      }
+    } catch {
+      /* ignore */
+    }
+    return false
+  }
+
+  /**
+   * Resolve whether a weekly, monthly, quarterly, or annual summary is due right now.
+   * Priority:
+   * 1. Completed previous calendar year annual summary (Jan 1+)
+   * 2. Completed previous quarter summary (first day of new quarter+)
+   * 3. Completed previous calendar month summary (day 1 of new month+)
+   * 4. Missed previous ISO week summary (catch-up Mon–Fri)
+   * 5. Current ISO week's normal weekend window (Sat/Sun 10:00+)
+   * Existing manual backfill artifacts are detected automatically and recorded without duplicating runs.
+   */
+  resolveDueSummary(userId: number, now = new Date()): SummaryTarget | null {
+    const { date, dayOfWeek, hhmm } = bjClock(now)
+    const done = this.readPhaseDates(userId)
+    const attempts = this.readSummaryAttempts(userId, date)
+    let healed = false
+
+    const prevYear = previousYearOf(now)
+    if (done.annual_summary !== prevYear.year) {
+      const existingAnnual = this.findAnnualSummaryArtifact(prevYear.year)
+      if (existingAnnual) {
+        done.annual_summary = prevYear.year
+        healed = true
+      } else if (this.hasActivityUpTo(userId, prevYear.endDate)) {
+        if ((attempts[prevYear.year] || 0) < MAX_SUMMARY_ATTEMPTS_PER_DAY) {
+          if (healed) this.writePhaseDates(userId, done)
+          return {
+            kind: 'annual',
+            periodKey: prevYear.year,
+            startDate: prevYear.startDate,
+            endDate: prevYear.endDate,
+            canonicalPath: `journal/diary/${prevYear.year}/${prevYear.year}-年度总结.md`,
+            catchUp: true
+          }
+        }
+      }
+    }
+
+    const prevQuarter = previousQuarterOf(now)
+    if (done.quarterly_summary !== prevQuarter.quarterKey) {
+      const existingQuarter = this.findQuarterlySummaryArtifact(prevQuarter.quarterKey)
+      if (existingQuarter) {
+        done.quarterly_summary = prevQuarter.quarterKey
+        healed = true
+      } else if (this.hasActivityUpTo(userId, prevQuarter.endDate)) {
+        if ((attempts[prevQuarter.quarterKey] || 0) < MAX_SUMMARY_ATTEMPTS_PER_DAY) {
+          if (healed) this.writePhaseDates(userId, done)
+          const [qy] = prevQuarter.quarterKey.split('-')
+          return {
+            kind: 'quarterly',
+            periodKey: prevQuarter.quarterKey,
+            startDate: prevQuarter.startDate,
+            endDate: prevQuarter.endDate,
+            canonicalPath: `journal/diary/${qy}/${prevQuarter.quarterKey}-季度总结.md`,
+            catchUp: true
+          }
+        }
+      }
+    }
+
+    const prevMonth = previousMonthOf(now)
+    if (done.monthly_summary !== prevMonth.month) {
+      const existingMonthly = this.findMonthlySummaryArtifact(prevMonth.month)
+      if (existingMonthly) {
+        done.monthly_summary = prevMonth.month
+        healed = true
+      } else if (this.hasActivityUpTo(userId, prevMonth.endDate)) {
+        if ((attempts[prevMonth.month] || 0) < MAX_SUMMARY_ATTEMPTS_PER_DAY) {
+          if (healed) this.writePhaseDates(userId, done)
+          const [yy, mm] = prevMonth.month.split('-')
+          return {
+            kind: 'monthly',
+            periodKey: prevMonth.month,
+            startDate: prevMonth.startDate,
+            endDate: prevMonth.endDate,
+            canonicalPath: `journal/diary/${yy}/${mm}/${prevMonth.month}-月度反思.md`,
+            catchUp: true
+          }
+        }
+      }
+    }
+
+    const prevWeek = previousIsoWeekOf(now)
+    if (done.weekly_summary !== prevWeek.isoWeek) {
+      const existingPrevWeek = this.findWeeklySummaryArtifact(prevWeek.isoWeek)
+      if (existingPrevWeek) {
+        done.weekly_summary = prevWeek.isoWeek
+        healed = true
+      } else if (this.hasActivityUpTo(userId, prevWeek.endDate)) {
+        if ((attempts[prevWeek.isoWeek] || 0) < MAX_SUMMARY_ATTEMPTS_PER_DAY) {
+          if (healed) this.writePhaseDates(userId, done)
+          const [wy, wm] = prevWeek.endDate.split('-')
+          return {
+            kind: 'weekly',
+            periodKey: prevWeek.isoWeek,
+            startDate: prevWeek.startDate,
+            endDate: prevWeek.endDate,
+            canonicalPath: `journal/diary/${wy}/${wm}/${prevWeek.isoWeek}.md`,
+            catchUp: true
+          }
+        }
+      }
+    }
+
+    if ((dayOfWeek === 0 || dayOfWeek === 6) && hhmm >= 10 * 60) {
+      const curWeek = isoWeekOf(date)
+      if (done.weekly_summary !== curWeek.isoWeek) {
+        const existingCurWeek = this.findWeeklySummaryArtifact(curWeek.isoWeek)
+        if (existingCurWeek) {
+          done.weekly_summary = curWeek.isoWeek
+          done.weekly_monthly = curWeek.isoWeek
+          healed = true
+        } else if ((attempts[curWeek.isoWeek] || 0) < MAX_SUMMARY_ATTEMPTS_PER_DAY) {
+          if (healed) this.writePhaseDates(userId, done)
+          const [wy, wm] = curWeek.endDate.split('-')
+          return {
+            kind: 'weekly',
+            periodKey: curWeek.isoWeek,
+            startDate: curWeek.startDate,
+            endDate: curWeek.endDate,
+            canonicalPath: `journal/diary/${wy}/${wm}/${curWeek.isoWeek}.md`,
+            catchUp: false
+          }
+        }
+      }
+    }
+
+    if (healed) this.writePhaseDates(userId, done)
+    return null
+  }
+
+  getSummaryStatus(userId: number, now = new Date()): SummaryStatus {
+    const { date } = bjClock(now)
+    const done = this.readPhaseDates(userId)
+    return {
+      lastWeeklySummary: done.weekly_summary || null,
+      lastMonthlySummary: done.monthly_summary || null,
+      lastQuarterlySummary: done.quarterly_summary || null,
+      lastAnnualSummary: done.annual_summary || null,
+      pendingSummary: this.resolveDueSummary(userId, now),
+      attemptsToday: this.readSummaryAttempts(userId, date),
+      coverage: findMissingPeriods(this.store, userId, now)
+    }
+  }
+
+  determineDuePhase(userId: number, now = new Date()): RhythmPhase | null {
+    const { date, dayOfWeek, hhmm } = bjClock(now)
+    const done = this.readPhaseDates(userId)
+
+    // Monthly & weekly summaries (including missed-cycle catch-up after downtime/restart)
+    if (this.resolveDueSummary(userId, now)) return 'weekly_monthly'
+
+    // Skip weekday rituals on weekends
+    if (dayOfWeek === 0 || dayOfWeek === 6) return null
 
     if (hhmm >= 8 * 60 + 30 && hhmm <= 9 * 60 + 20 && done.pre_market !== date) return 'pre_market'
     if (hhmm >= 13 * 60 + 30 && hhmm <= 14 * 60 + 40 && done.intraday_check !== date) return 'intraday_check'
@@ -521,16 +861,27 @@ export class RhythmService {
     return 'evening_research'
   }
 
-  markPhaseDone(userId: number, phase: RhythmPhase, now = new Date()): void {
+  markPhaseDone(userId: number, phase: RhythmPhase, now = new Date(), summaryTarget?: SummaryTarget | null): void {
     const { date, isoWeek } = bjClock(now)
-    const row = this.store.db.prepare('SELECT last_phase_dates FROM heartbeat_state WHERE user_id = ?').get(userId) as
-      | { last_phase_dates?: string | null }
-      | undefined
-    const map = safeJsonParse<Record<string, string>>(row?.last_phase_dates || '{}', {})
-    map[phase] = phase === 'weekly_monthly' ? isoWeek : date
-    this.store.db
-      .prepare('UPDATE heartbeat_state SET last_phase_dates = ? WHERE user_id = ?')
-      .run(JSON.stringify(map), userId)
+    const map = this.readPhaseDates(userId)
+    if (phase === 'weekly_monthly') {
+      if (summaryTarget?.kind === 'annual') {
+        map.annual_summary = summaryTarget.periodKey
+      } else if (summaryTarget?.kind === 'quarterly') {
+        map.quarterly_summary = summaryTarget.periodKey
+      } else if (summaryTarget?.kind === 'monthly') {
+        map.monthly_summary = summaryTarget.periodKey
+      } else if (summaryTarget?.kind === 'weekly') {
+        map.weekly_summary = summaryTarget.periodKey
+        map.weekly_monthly = summaryTarget.periodKey
+      } else {
+        map.weekly_monthly = isoWeek
+        map.weekly_summary = isoWeek
+      }
+    } else {
+      map[phase] = date
+    }
+    this.writePhaseDates(userId, map)
   }
 
   computeNextPhaseWakeAt(now = new Date()): { atMs: number; reason: string } {
@@ -644,6 +995,8 @@ export class RhythmService {
     maxSteps?: number
     wakeReason?: string | null
     wakePlan?: string | null
+    summaryTarget?: SummaryTarget | null
+    now?: Date
     onHeartbeatProgress?: {
       onSession?: (sessionId: string) => void
     }
@@ -659,15 +1012,25 @@ export class RhythmService {
     error?: string
     failureKind?: FailureKind
     retryAfterMs?: number
+    qualityScore?: number
+    qualityNotes?: string
   }> {
+    const now = opts.now || new Date()
+    const runDate = bjDate(now)
     const trigger = opts.trigger || 'manual'
-    const phase = opts.phase || this.currentContextualPhase()
+    const phase = opts.phase || this.currentContextualPhase(now)
+    const summaryTarget =
+      phase === 'weekly_monthly'
+        ? opts.summaryTarget !== undefined
+          ? opts.summaryTarget
+          : this.resolveDueSummary(opts.userId, now)
+        : null
     const started = nowIso()
     const rr = this.store.db
       .prepare(
         'INSERT INTO rhythm_runs (user_id, phase, run_date, trigger, trigger_type, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(opts.userId, phase, bjDate(), trigger, trigger, 'running', started)
+      .run(opts.userId, phase, runDate, trigger, trigger, 'running', started)
     const rhythmRunId = Number(rr.lastInsertRowid)
 
     let radarSummary = '未扫描'
@@ -809,6 +1172,7 @@ export class RhythmService {
     let duePreds: ReturnType<CognitiveRepository['listDuePredictions']> = []
     let recentSignals: { id: number; stock_code: string | null; stock_name: string | null; title: string; published_at: string }[] = []
     let scorecardText = ''
+    let factPackText = ''
     let phaseBrief: { systemExtra: string; userPrompt: string }
     let session: ReturnType<AgentService['createSession']>
     try {
@@ -820,10 +1184,24 @@ export class RhythmService {
         .all() as { id: number; stock_code: string | null; stock_name: string | null; title: string; published_at: string }[]
       if (phase === 'weekly_monthly') {
         try {
-          const sc = this.evolution.computeMonthlyScorecard(opts.userId)
-          scorecardText = `\n## 本月实盘风格计分卡（系统实时审计）\n${JSON.stringify(sc, null, 2)}`
+          const targetMonth =
+            summaryTarget?.kind === 'monthly'
+              ? summaryTarget.periodKey
+              : summaryTarget?.endDate
+                ? summaryTarget.endDate.slice(0, 7)
+                : runDate.slice(0, 7)
+          const sc = this.evolution.computeMonthlyScorecard(opts.userId, targetMonth)
+          scorecardText = `\n## 目标月份实盘风格计分卡（${targetMonth}，系统实时审计）\n${JSON.stringify(sc, null, 2)}`
         } catch {
           scorecardText = ''
+        }
+        if (summaryTarget) {
+          try {
+            const pack = buildPeriodFactPack(this.store, opts.userId, summaryTarget)
+            factPackText = `\n## 系统预计算硬事实数据包（${summaryTarget.periodKey} · ${summaryTarget.startDate} 至 ${summaryTarget.endDate}）\n> 以下数据由平台直接查询 SQLite / K 线计算得出，禁止心算覆盖；若出现 nullBenchmarkSnapshotDays > 0 或 deltaPct != 0 必须双列披露！\n${JSON.stringify(pack, null, 2)}`
+          } catch {
+            factPackText = ''
+          }
         }
       }
       phaseBrief = this.buildPhasePrompt(phase, {
@@ -833,10 +1211,12 @@ export class RhythmService {
         duePreds: duePreds.slice(0, 6),
         recentSignals,
         scorecardText,
+        factPackText,
         wakeReason: opts.wakeReason || null,
         wakePlan: opts.wakePlan || null,
         agendaText,
-        activeTask
+        activeTask,
+        summaryTarget
       })
       session = this.agent.createSession(
         opts.userId,
@@ -883,19 +1263,28 @@ export class RhythmService {
     let status = 'done'
     let error = ''
     let caughtErr: unknown = null
+    let auditedQualityScore: number | undefined
+    let auditedQualityNotes: string | undefined
 
     try {
       const budgetSteps =
-        phase === 'evening_research' || phase === 'research_pulse'
-          ? Math.max(12, Math.min(22, opts.maxSteps || 18))
-          : Math.max(10, Math.min(14, opts.maxSteps || 12))
+        phase === 'weekly_monthly' && summaryTarget
+          ? summaryTarget.kind === 'annual' || summaryTarget.kind === 'quarterly'
+            ? Math.max(24, Math.min(34, opts.maxSteps || 26))
+            : summaryTarget.kind === 'monthly'
+              ? Math.max(20, Math.min(28, opts.maxSteps || 22))
+              : Math.max(16, Math.min(24, opts.maxSteps || 18))
+          : phase === 'evening_research' || phase === 'research_pulse'
+            ? Math.max(12, Math.min(22, opts.maxSteps || 18))
+            : Math.max(10, Math.min(14, opts.maxSteps || 12))
+      const runTimeout = phaseTimeoutMs(phase, summaryTarget?.kind)
       const first = await this.agent.run({
         userId: opts.userId,
         sessionId: session.id,
         input: phaseBrief.userPrompt,
         mode: 'heartbeat',
         maxSteps: budgetSteps,
-        timeoutMs: phaseTimeoutMs(phase),
+        timeoutMs: runTimeout,
         systemExtra: phaseBrief.systemExtra,
         title: session.title
       })
@@ -917,7 +1306,7 @@ export class RhythmService {
           input: '请至少调用 inspect_stock 或记忆检索核验实事，并落地今日对应节律阶段的结论（日记 / 台账 / 预判结算 / 保持不动理由）。',
           mode: 'heartbeat',
           maxSteps: 8,
-          timeoutMs: Math.min(phaseTimeoutMs(phase), 600_000),
+          timeoutMs: Math.min(runTimeout, 600_000),
           systemExtra: phaseBrief.systemExtra
         })
         toolCount += retry.toolCount
@@ -931,7 +1320,70 @@ export class RhythmService {
         }
       }
 
-      if (phase !== 'research_pulse' && status === 'done') this.markPhaseDone(opts.userId, phase)
+      // Strict deliverable verification for weekly / monthly / quarterly / annual summaries:
+      // verify BOTH canonical file existence AND structural/quantitative quality!
+      if (phase === 'weekly_monthly' && summaryTarget && status === 'done') {
+        const kindLabel = summaryKindLabel(summaryTarget.kind)
+        const inspectArtifact = (): { savedPath: string | null; audit: ReturnType<typeof auditSummaryArtifact> | null } => {
+          const savedPath = this.findSummaryArtifact(summaryTarget.kind, summaryTarget.periodKey)
+          if (!savedPath) return { savedPath: null, audit: null }
+          try {
+            const doc = this.brain.read(savedPath)
+            return {
+              savedPath,
+              audit: auditSummaryArtifact({ kind: summaryTarget.kind, content: doc.raw, path: savedPath })
+            }
+          } catch {
+            return { savedPath: null, audit: null }
+          }
+        }
+        let check = inspectArtifact()
+        if (!check.savedPath || !check.audit?.ok) {
+          const repairMsg = !check.savedPath
+            ? `尚未检测到 ${summaryTarget.periodKey} 的${kindLabel}总结文件。请立即调用 memory_write 将完整${kindLabel}总结落盘至 \`${summaryTarget.canonicalPath}\`（覆盖周期 ${summaryTarget.startDate} 至 ${summaryTarget.endDate}），务必包含 7 大模块与系统预计算硬数据。`
+            : `已读取 \`${check.savedPath}\`，但平台硬性交付验收未通过：\n${check.audit!.issues.map((i) => `- ${i}`).join('\n')}\n请立即基于系统预计算数据包调用 memory_write(mode="replace") 补齐缺失章节、量化读数与深度分析，并消除重复 H2 标题（目标路径：\`${summaryTarget.canonicalPath}\`）。`
+          const ensureRetry = await this.agent.run({
+            userId: opts.userId,
+            sessionId: session.id,
+            input: repairMsg,
+            mode: 'heartbeat',
+            maxSteps: 8,
+            timeoutMs: Math.min(runTimeout, 480_000),
+            systemExtra: phaseBrief.systemExtra
+          })
+          toolCount += ensureRetry.toolCount
+          artifacts.push(...ensureRetry.artifacts)
+          finalText = ensureRetry.text || finalText
+          if (ensureRetry.status === 'error') {
+            status = 'error'
+            error = ensureRetry.error || error
+          } else if (ensureRetry.status === 'stopped') {
+            status = 'stopped'
+          }
+          check = inspectArtifact()
+        }
+        if (check.audit) {
+          auditedQualityScore = check.audit.score
+          auditedQualityNotes = check.audit.summaryText
+        }
+        if (status === 'done' && check.savedPath && check.audit?.ok) {
+          this.markPhaseDone(opts.userId, phase, now, summaryTarget)
+          this.recordSummaryAttempt(opts.userId, summaryTarget.periodKey, runDate, true)
+        } else if (status === 'done' && !check.savedPath) {
+          status = 'error'
+          auditedQualityScore = 0
+          auditedQualityNotes = `${kindLabel}总结未写入目标文件（${summaryTarget.canonicalPath}）`
+          error = `${auditedQualityNotes}，已保留待补做状态。`
+        } else if (status === 'done' && check.audit && !check.audit.ok) {
+          status = 'error'
+          error = `${kindLabel}总结交付质检未达标：${check.audit.summaryText}`
+        }
+      } else if (phase !== 'research_pulse' && status === 'done') {
+        this.markPhaseDone(opts.userId, phase, now, summaryTarget)
+      }
+      if (phase === 'weekly_monthly' && summaryTarget && status !== 'done') {
+        this.recordSummaryAttempt(opts.userId, summaryTarget.periodKey, runDate, false)
+      }
     } catch (e) {
       status = 'error'
       error = (e as Error).message
@@ -995,7 +1447,7 @@ export class RhythmService {
     const endedAt = nowIso()
     this.store.db
       .prepare(
-        'UPDATE rhythm_runs SET status = ?, session_id = ?, summary = ?, artifacts = ?, tool_count = ?, decisions_json = ?, quiet_ok = ?, finished_at = ?, ended_at = ?, error = ? WHERE id = ?'
+        'UPDATE rhythm_runs SET status = ?, session_id = ?, summary = ?, artifacts = ?, tool_count = ?, decisions_json = ?, quiet_ok = ?, quality_notes = ?, finished_at = ?, ended_at = ?, error = ? WHERE id = ?'
       )
       .run(
         status,
@@ -1008,10 +1460,12 @@ export class RhythmService {
           toolCount,
           artifacts,
           radarSummary,
+          qualityScore: auditedQualityScore ?? null,
           failureKind: failureKind ?? null,
           retryAfterMs: retryAfterMs ?? null
         }),
         quietOk ? 1 : 0,
+        auditedQualityNotes ?? null,
         endedAt,
         endedAt,
         error || null,
@@ -1028,6 +1482,8 @@ export class RhythmService {
       finalText,
       quietOk,
       error: error || undefined,
+      ...(auditedQualityScore != null ? { qualityScore: auditedQualityScore } : {}),
+      ...(auditedQualityNotes ? { qualityNotes: auditedQualityNotes } : {}),
       ...(failureKind ? { failureKind } : {}),
       ...(retryAfterMs != null ? { retryAfterMs } : {})
     }
@@ -1042,10 +1498,12 @@ export class RhythmService {
       duePreds: { id: number; target_name: string | null; claim: string; verify_by: string | null }[]
       recentSignals: { id: number; stock_code: string | null; stock_name: string | null; title: string; published_at: string }[]
       scorecardText: string
+      factPackText?: string
       wakeReason: string | null
       wakePlan: string | null
       agendaText: string
       activeTask: AgentTaskRow | null
+      summaryTarget?: SummaryTarget | null
     }
   ): { systemExtra: string; userPrompt: string } {
     const signalsBlock = ctx.recentSignals.length
@@ -1063,7 +1521,7 @@ export class RhythmService {
 - 阶段：${phaseLabel(phase)}
 - 雷达扫描：${ctx.radarSummary}
 - 近期待注意 A 级信号：\n${signalsBlock}
-- 到期需结算预判（${ctx.duePredsCount} 条）：\n${dueBlock}${ctx.scorecardText}${wakeBlock}${agendaBlock}`
+- 到期需结算预判（${ctx.duePredsCount} 条）：\n${dueBlock}${ctx.scorecardText}${ctx.factPackText || ''}${wakeBlock}${agendaBlock}`
 
     if (phase === 'research_pulse') {
       const task = ctx.activeTask
@@ -1114,7 +1572,7 @@ export class RhythmService {
         userPrompt: `现在是「收盘复盘 (${today()})」。收益快照与信号雷达已自动跑完：
 1. 对照收盘价、持仓盈亏与证伪边界，若达到严格条件用 place_order 执行，否则严守纪律不乱动；
 2. 对任何核心认知变动调 update_thesis；结算到期预判（resolve_prediction）；
-3. 写今日投资日记 journal/diary/${today().slice(0, 4)}/${today().slice(5, 7)}/${today()}.md（事实→持仓决策→3条反方→认知增量→明日验证）。`
+3. 用 upsert_diary_section 按节原位更新今日日记 journal/diary/${today().slice(0, 4)}/${today().slice(5, 7)}/${today()}.md（事实→持仓决策→3条反方→认知增量→明日验证；禁止在同一份文件里重复追加两套「## 一、二、三」）。`
       }
     }
     if (phase === 'evening_research') {
@@ -1124,9 +1582,35 @@ export class RhythmService {
 请挑选 1–2 个自选/持仓或A级信号标的，先调 inspect_stock 看主营纯度/第0步排雷/同行对比，再调 delegate_parallel_research 并发派出 industry_beta、company_alpha、catalyst_notice、redteam 子代理并行取证，最终形成结构化研究写入 save_research / save_evaluation / update_thesis，并挂 1–2 条可验证预判 add_prediction。`
       }
     }
+      const st = ctx.summaryTarget
+      const kindLabel = st ? summaryKindLabel(st.kind) : '周/月度'
+      const minCharsHint = st
+        ? st.kind === 'annual'
+          ? 6200
+          : st.kind === 'quarterly'
+            ? 5200
+            : st.kind === 'monthly'
+              ? 4200
+              : 2200
+        : 2200
+      const summaryDirective = st
+        ? `\n## 周期总结硬性交付契约（Deliverable Contract）${st.catchUp ? '（错过周期自动补做）' : ''}
+- 总结类型：**${kindLabel}总结**（目标周期：**${st.periodKey}**，${st.startDate} 至 ${st.endDate}）
+- 唯一规范路径：\`${st.canonicalPath}\`（平台将对该文件做代码级质检，不达标会退回重修并保持待补做状态）
+- 篇幅要求：≥ **${minCharsHint}** 个非空白字符（严禁用短摘要或形式主义过场敷衍）
+- 必填 7 大模块：①硬事实与净值概览 ②归因/交易与回撤分析 ③基准与口径交叉校验（若 \`account_snapshots\` 有 NULL 须与 \`klines\` 沪深300自算双列） ④红队反方质询/辩题（≥3问） ⑤缺口清单与未核实项（诚实披露缺失快照/断链/未结算预判） ⑥下期可验证假设与行动路线 ⑦一句话沉淀
+- 禁止：重复 H2 主节编号；心算覆盖系统数据；把未结束的新周期误标为 ${st.periodKey} 总结。`
+        : ''
       return {
-        systemExtra: commonExtra,
-        userPrompt: `现在是「周末 / 月度进化审计 (${today()})」。请控制取证轮数（最多 5–7 轮核心查询），快速把精力留给总结与落盘：
+        systemExtra: commonExtra + summaryDirective,
+        userPrompt: st
+          ? `现在是「${kindLabel}总结与进化审计 · ${st.periodKey}${st.catchUp ? '（自动补做）' : ''}」（数据范围：${st.startDate} 至 ${st.endDate}）。系统已把硬事实数据包注入上方上下文，请直接基于核实数据深挖并完成高标准交付：
+1. 核对系统预计算数据包中的净值、收益、回撤、交易明细、基准双口径差异（\`benchmark.warning\`）与缺失交易日/重复日记提示，按需补充 \`get_klines\` / \`get_evolution_scorecard\` / \`delegate_parallel_research\`（月评/季评/年评建议先做多视角研讨与归因核实）；
+2. 对比历史相似实盘病例（\`search_case_memories\`）与预测命中率；
+3. 执行 \`consolidate_memory(action="audit")\` 检查记忆新陈代谢（待合并反思簇、已达标反思候选、超体积文档）；
+4. **必须**调用 \`memory_write\` 将完整${kindLabel}总结落盘至 \`${st.canonicalPath}\`（≥ ${minCharsHint} 非空白字符，7 大模块齐全，无重复 H2 编号）；
+5. 若发现数据口径缺陷或新规律，分别调用 \`add_research_task\` 与 \`propose_reflection\` 闭环，并调用 \`record_retrospective\` 沉淀关键复盘经验。`
+          : `现在是「周末 / 月度进化审计 (${today()})」。请控制取证轮数（最多 5–7 轮核心查询），快速把精力留给总结与落盘：
 1. 对比历史相似实盘病例（search_case_memories）与预测命中率；
 2. 执行一次 \`consolidate_memory(action="audit")\` 检查记忆新陈代谢：若有相似待合并反思簇则 merge，若有已达标(≥3 实证)且确认合理的反思则 promote_reflection，若有超体积活文档则 rotate 无损冷档；
 3. 若本周经辩证对话或跨案例综合已形成长期有效的思想/哲学/导师共识，请调用 \`evolve_philosophy\` 或 \`internalize_mentor_insight\`（写清 before/after 信念、辩证推演与反方质询；自动留存快照可回滚）；若仅需新增或修正规则候选，调用 \`propose_reflection\`；

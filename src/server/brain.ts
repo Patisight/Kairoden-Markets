@@ -239,7 +239,7 @@ export class BrainService {
     if (!existed) this.seedFromTemplate()
     const restoredRoot = this.verifyRoot()
     this.ensureSkeleton()
-    const documents = this.reindex()
+    const documents = this.reindexIncremental()
     return { rootVersion: this.rootVersion(), created: !existed, restoredRoot, documents }
   }
 
@@ -549,8 +549,181 @@ export class BrainService {
         for (const t of d.tags) insTag.run(d.path, t)
       }
     })
+    this.store.setSetting('brain.fts_version', '1')
     this.store.setSetting('brain.indexed_at', nowIso())
     return docs.length
+  }
+
+  /**
+   * Startup fast path: skip reading/parsing/FTS-tokenizing unchanged files based on
+   * (mtime, size). Falls back to full reindex() when the index is empty, FTS is out
+   * of sync, or the tokenizer version changes.
+   */
+  reindexIncremental(): number {
+    const ftsVersion = String(this.store.getSetting('brain.fts_version', '') || '')
+    const docCount = (this.store.db.prepare('SELECT COUNT(*) c FROM brain_docs').get() as { c: number }).c
+    const ftsCount = (this.store.db.prepare('SELECT COUNT(*) c FROM brain_fts').get() as { c: number }).c
+    if (ftsVersion !== '1' || docCount === 0 || docCount !== ftsCount) {
+      return this.reindex()
+    }
+
+    const existingRows = this.store.db
+      .prepare('SELECT path, title, mtime, bytes, frontmatter FROM brain_docs')
+      .all() as { path: string; title: string; mtime: number; bytes: number; frontmatter: string }[]
+    const existing = new Map(existingRows.map((r) => [r.path, r]))
+    const base = path.resolve(this.vaultPath)
+    const seen = new Set<string>()
+    const changed: { doc: BrainDoc; body: string }[] = []
+
+    for (const rel of this.listMd()) {
+      try {
+        const safe = safeRelativePath(rel)
+        if (!safe) continue
+        const candidate = path.resolve(base, safe)
+        if (candidate !== base && !candidate.startsWith(base + path.sep)) continue
+        const lst = fs.lstatSync(candidate)
+        const full = lst.isSymbolicLink() ? this.fileOf(safe).full : candidate
+        const st = lst.isSymbolicLink() ? fs.statSync(full) : lst
+        if (!st.isFile()) continue
+        seen.add(safe)
+        const prev = existing.get(safe)
+        const mtimeFloor = Math.floor(st.mtimeMs)
+        if (prev && prev.mtime === mtimeFloor && prev.bytes === st.size) {
+          continue
+        }
+        const raw = fs.readFileSync(full, 'utf8')
+        const doc = this.parseDoc(safe, raw)
+        doc.mtime = st.mtimeMs
+        changed.push({ doc, body: doc.body })
+      } catch {
+        /* skip unreadable */
+      }
+    }
+
+    const deleted: string[] = []
+    for (const p of existing.keys()) {
+      if (!seen.has(p)) deleted.push(p)
+    }
+
+    if (!deleted.length && !changed.length) {
+      return seen.size
+    }
+
+    const deletedSet = new Set(deleted)
+    const changedPaths = changed.map((c) => c.doc.path)
+    const changedSet = new Set(changedPaths)
+
+    this.store.tx(() => {
+      const delDoc = this.store.db.prepare('DELETE FROM brain_docs WHERE path = ?')
+      const delLink = this.store.db.prepare('DELETE FROM brain_links WHERE source_path = ?')
+      const delTag = this.store.db.prepare('DELETE FROM brain_tags WHERE path = ?')
+      const delFts = this.store.db.prepare('DELETE FROM brain_fts WHERE path = ?')
+      for (const p of deleted) {
+        delDoc.run(p)
+        delLink.run(p)
+        delTag.run(p)
+        delFts.run(p)
+      }
+      const insDoc = this.store.db.prepare(
+        'INSERT INTO brain_docs (path, doc_id, title, type, tags, mtime, bytes, sha256, excerpt, links, frontmatter, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      const insTag = this.store.db.prepare('INSERT OR IGNORE INTO brain_tags (path, tag) VALUES (?, ?)')
+      const insFts = this.store.db.prepare(
+        'INSERT INTO brain_fts (path, title, tags, tokens, body) VALUES (?, ?, ?, ?, ?)'
+      )
+      for (const { doc, body } of changed) {
+        delDoc.run(doc.path)
+        delLink.run(doc.path)
+        delTag.run(doc.path)
+        delFts.run(doc.path)
+        insDoc.run(
+          doc.path,
+          doc.id,
+          doc.title,
+          doc.type,
+          JSON.stringify(doc.tags),
+          Math.floor(doc.mtime),
+          doc.bytes,
+          doc.sha256,
+          doc.excerpt,
+          JSON.stringify(doc.links),
+          JSON.stringify(doc.frontmatter),
+          nowIso()
+        )
+        const fts = ftsPayload(doc.path, doc.title, doc.tags, body || doc.excerpt, doc.excerpt)
+        insFts.run(doc.path, doc.title, doc.tags.join(' '), fts.tokens, fts.bodySnippet)
+        for (const t of doc.tags) insTag.run(doc.path, t)
+      }
+
+      // Build lightweight path/base/title/stock maps from updated brain_docs to resolve links
+      const metaRows = this.store.db
+        .prepare('SELECT path, title, frontmatter FROM brain_docs')
+        .all() as { path: string; title: string; frontmatter: string }[]
+      const byPath = new Map(metaRows.map((d) => [d.path.replace(/\.md$/, ''), d.path]))
+      const byBase = new Map<string, string[]>()
+      const byTitle = new Map<string, string[]>()
+      const byStockCode = new Map<string, string>()
+      for (const d of metaRows) {
+        const baseName = path.basename(d.path, '.md')
+        const bl = byBase.get(baseName)
+        if (bl) bl.push(d.path)
+        else byBase.set(baseName, [d.path])
+        const tl = byTitle.get(d.title)
+        if (tl) tl.push(d.path)
+        else byTitle.set(d.title, [d.path])
+        if (d.path.toLowerCase().startsWith('facts/stocks/')) {
+          const fm = safeJsonParse<Record<string, unknown>>(d.frontmatter, {})
+          const fmCode = normalizeStockLinkCode(String(fm.code || ''))
+          if (fmCode && !byStockCode.has(fmCode)) byStockCode.set(fmCode, d.path)
+        }
+      }
+      const resolve = (target: string): string | null => {
+        const t = target.replace(/\\/g, '/').replace(/\.md$/, '')
+        const exact = byPath.get(t)
+        if (exact) return exact
+        const normCode = normalizeStockLinkCode(t)
+        if (normCode) {
+          const matchedStock = byStockCode.get(normCode)
+          if (matchedStock) return matchedStock
+        }
+        const baseName = path.basename(t)
+        const bc = byBase.get(baseName)
+        if (bc?.length === 1) return bc[0]
+        const tc = byTitle.get(target)
+        if (tc?.length) return tc[0]
+        if (bc?.length) return bc[0]
+        return null
+      }
+
+      const insLink = this.store.db.prepare(
+        'INSERT INTO brain_links (source_path, target, target_path, kind) VALUES (?, ?, ?, ?)'
+      )
+      for (const { doc } of changed) {
+        for (const l of doc.links) insLink.run(doc.path, l, resolve(l), 'link')
+      }
+      // Refresh previously broken links or links pointing at deleted files
+      const refreshRows = this.store.db
+        .prepare('SELECT id, target, target_path FROM brain_links WHERE target_path IS NULL')
+        .all() as { id: number; target: string; target_path: string | null }[]
+      const updLink = this.store.db.prepare('UPDATE brain_links SET target_path = ? WHERE id = ?')
+      for (const row of refreshRows) {
+        const resolved = resolve(row.target)
+        if (resolved) updLink.run(resolved, row.id)
+      }
+      if (deletedSet.size > 0) {
+        const allTargeted = this.store.db
+          .prepare('SELECT id, source_path, target, target_path FROM brain_links WHERE target_path IS NOT NULL')
+          .all() as { id: number; source_path: string; target: string; target_path: string }[]
+        for (const row of allTargeted) {
+          if (!changedSet.has(row.source_path) && deletedSet.has(row.target_path)) {
+            updLink.run(resolve(row.target), row.id)
+          }
+        }
+      }
+    })
+    this.store.setSetting('brain.fts_version', '1')
+    this.store.setSetting('brain.indexed_at', nowIso())
+    return seen.size
   }
 
   stats(): Record<string, unknown> {

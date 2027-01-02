@@ -1,6 +1,7 @@
 import { MemoryConsolidationService } from '../memoryConsolidation'
 import { cognitiveOf, enforceSovereignGuard, optStr, paginationMeta, sliceText, str, ToolDef } from './types'
-import { safeJsonParse, safeRelativePath } from '../util'
+import { safeJsonParse, safeRelativePath, today } from '../util'
+import { canonicalizeJournalPath, detectDuplicateJournalHeaders, upsertDiarySection } from '../journalPolicy'
 
 function escapeLike(input: string): string {
   return String(input || '').replace(/[\\%_]/g, '\\$&')
@@ -149,7 +150,7 @@ export const brainTools: ToolDef[] = [
   {
     name: 'memory_write',
     description:
-      '新建或整页写入一篇 Markdown 记忆。root 只读；权威目录新页需 type + updated；禁止静默覆盖。若改原则请优先使用 propose_reflection。',
+      '新建或整页写入一篇 Markdown 记忆。root 只读；journal/diary 与 journal/heartbeat 会自动规范化到唯一标准路径；禁止静默覆盖。若改原则请优先使用 propose_reflection。',
     parameters: {
       type: 'object',
       properties: {
@@ -161,16 +162,29 @@ export const brainTools: ToolDef[] = [
     },
     write: true,
     handler: (ctx, args) => {
-      const rel = str(args.path, 'path')
-      enforceSovereignGuard(ctx, '写入 Brain 记忆', rel)
+      const rawRel = str(args.path, 'path')
+      const canon = canonicalizeJournalPath(rawRel)
+      enforceSovereignGuard(ctx, '写入 Brain 记忆', canon.path)
       const mode = (args.mode as 'create' | 'replace') || 'create'
-      const doc = ctx.brain.write(rel, str(args.content, 'content', 180000), ctx.userId, { mode })
-      return { text: `已写入 ${doc.path}（${doc.bytes} 字节）`, data: { path: doc.path } }
+      const body = str(args.content, 'content', 180000)
+      const doc = ctx.brain.write(canon.path, body, ctx.userId, { mode })
+      const notes: string[] = []
+      if (canon.changed) notes.push(`路径已自动规范化：${canon.originalPath} → ${doc.path}`)
+      if (doc.path.startsWith('journal/diary/')) {
+        const dups = detectDuplicateJournalHeaders(doc.raw)
+        if (dups.length) {
+          notes.push(`⚠️ 检测到重复 H2 主节（${dups.join('、')}），请改用 upsert_diary_section 按节合并，勿重复叠加同名主节`)
+        }
+      }
+      return {
+        text: `已写入 ${doc.path}（${doc.bytes} 字节）${notes.length ? '\n' + notes.join('\n') : ''}`,
+        data: { path: doc.path, normalizedFrom: canon.changed ? canon.originalPath : null }
+      }
     }
   },
   {
     name: 'memory_append',
-    description: '在记忆页末尾追加内容（推荐用于日记/状态页）。',
+    description: '在记忆页末尾追加内容（journal/diary 与 journal/heartbeat 会自动规范路径；更新已有日记主节请优先用 upsert_diary_section 以免重复章节）。',
     parameters: {
       type: 'object',
       properties: { path: { type: 'string' }, content: { type: 'string' } },
@@ -178,10 +192,59 @@ export const brainTools: ToolDef[] = [
     },
     write: true,
     handler: (ctx, args) => {
-      const rel = str(args.path, 'path')
-      enforceSovereignGuard(ctx, '追加 Brain 记忆', rel)
-      const doc = ctx.brain.append(rel, str(args.content, 'content', 180000), ctx.userId)
-      return { text: `已追加到 ${doc.path}`, data: { path: doc.path } }
+      const rawRel = str(args.path, 'path')
+      const canon = canonicalizeJournalPath(rawRel)
+      enforceSovereignGuard(ctx, '追加 Brain 记忆', canon.path)
+      const doc = ctx.brain.append(canon.path, str(args.content, 'content', 180000), ctx.userId)
+      const notes: string[] = []
+      if (canon.changed) notes.push(`路径已自动规范化：${canon.originalPath} → ${doc.path}`)
+      if (doc.path.startsWith('journal/diary/')) {
+        const dups = detectDuplicateJournalHeaders(doc.raw)
+        if (dups.length) {
+          notes.push(`⚠️ 检测到重复 H2 主节（${dups.join('、')}），请改用 upsert_diary_section 按节合并`)
+        }
+      }
+      return {
+        text: `已追加到 ${doc.path}${notes.length ? '\n' + notes.join('\n') : ''}`,
+        data: { path: doc.path, normalizedFrom: canon.changed ? canon.originalPath : null }
+      }
+    }
+  },
+  {
+    name: 'upsert_diary_section',
+    description:
+      '按主节名/编号原位更新或插入今日（或指定日期）日记的单个 H2 章节，避免同一份日记重复出现两套「一～五」。',
+    parameters: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'YYYY-MM-DD，默认今日' },
+        heading: { type: 'string', description: 'H2 节标题，如 "二、收盘与持仓" 或 "五、研究产出"' },
+        content: { type: 'string', description: '该主节正文（不含 ## 标题行）' }
+      },
+      required: ['heading', 'content']
+    },
+    write: true,
+    handler: (ctx, args) => {
+      const d = String(args.date || today()).trim()
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('date 必须为 YYYY-MM-DD')
+      const rel = `journal/diary/${d.slice(0, 4)}/${d.slice(5, 7)}/${d}.md`
+      enforceSovereignGuard(ctx, '更新日记章节', rel)
+      const heading = str(args.heading, 'heading', 160)
+      const body = str(args.content, 'content', 60000)
+      let existing = ''
+      let exists = true
+      try {
+        existing = ctx.brain.read(rel).raw
+      } catch {
+        exists = false
+        existing = `---\ntype: diary\ntitle: ${d} 投资日记\ndate: ${d}\nupdated: ${d}\n---\n\n# ${d} 投资日记\n`
+      }
+      const merged = upsertDiarySection(existing, heading, body)
+      const doc = ctx.brain.write(rel, merged.content, ctx.userId, { mode: exists ? 'replace' : 'create', checkDuplicate: false })
+      return {
+        text: `已${merged.action === 'replaced' ? '原位更新' : '插入'} ${doc.path} 章节「## ${heading.replace(/^#+\s*/, '')}」（${doc.bytes} 字节）`,
+        data: { path: doc.path, action: merged.action }
+      }
     }
   },
   {

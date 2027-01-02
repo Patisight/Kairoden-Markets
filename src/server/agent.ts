@@ -131,6 +131,7 @@ const ARTIFACT_TOOLS = [
   'resolve_prediction',
   'memory_write',
   'memory_append',
+  'upsert_diary_section',
   'memory_supersede',
   'record_retrospective',
   'record_mentor_exchange'
@@ -755,7 +756,8 @@ ${extra}`.trim()
         if (step > 0) {
           messages = await this.compactIfNeeded(session, messages, provider, ctrl.signal)
         }
-        if (!budgetWarned && (step >= maxSteps - 3 || (effectiveMode === 'heartbeat' && step >= Math.max(12, maxSteps - 4)) || toolCount >= 18)) {
+        const toolWarnAt = maxSteps >= 20 ? maxSteps * 2 : 18
+        if (!budgetWarned && (step >= maxSteps - 3 || (effectiveMode === 'heartbeat' && step >= Math.max(12, maxSteps - 4)) || toolCount >= toolWarnAt)) {
           budgetWarned = true
           messages.push({
             role: 'user',

@@ -413,15 +413,15 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4vh 3vw;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  padding: 2vh 2vw;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
 
 .dr-dialog {
-  width: min(1060px, 92vw);
-  height: min(88vh, 880px);
+  width: min(1600px, 96vw);
+  height: min(94vh, 1080px);
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -683,9 +683,10 @@ onBeforeUnmount(() => {
 }
 
 .dr-column {
-  max-width: 78ch;
+  width: 100%;
+  max-width: min(1280px, 100%);
   margin: 0 auto;
-  padding: 24px 36px 48px;
+  padding: 24px clamp(24px, 3.5vw, 52px) 48px;
 }
 
 .dr-loading {

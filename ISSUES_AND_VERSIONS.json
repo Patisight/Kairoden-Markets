@@ -1,22 +1,39 @@
 {
-  "current_version": "0.1.0-beta.3",
-  "updated_at": "2027-01-01",
-  "versioning_note": "SemVer with Early Access pre-release tags (-beta.N / -rc.N); synced with package.json, CHANGELOG*.md, RELEASE_NOTES*.md, COMPATIBILITY*.md, and GitHub Releases.",
+  "current_version": "0.1.0",
+  "updated_at": "2027-01-02",
+  "versioning_note": "SemVer stable releases (vX.Y.Z) and Early Access pre-release tags (-beta.N / -rc.N); synced with package.json, CHANGELOG*.md, RELEASE_NOTES*.md, COMPATIBILITY*.md, and GitHub Releases.",
   "issue_stats": {
-    "total_issues": 15,
-    "resolved_issues": 15,
+    "total_issues": 19,
+    "resolved_issues": 19,
     "open_issues": 0,
     "by_category": [
       { "category": "开源通用化与隐私脱敏", "count": 2, "resolved": 2 },
       { "category": "程序与个人数据分离", "count": 1, "resolved": 1 },
       { "category": "合规与模型协议（MITNC-1.0）", "count": 1, "resolved": 1 },
       { "category": "远程更新与自动发布", "count": 3, "resolved": 3 },
-      { "category": "多端启动与运行时可靠性", "count": 3, "resolved": 3 },
+      { "category": "多端启动与运行时可靠性", "count": 5, "resolved": 5 },
       { "category": "CI 门禁与双语文档", "count": 3, "resolved": 3 },
-      { "category": "UI 排版、图标与国际化", "count": 2, "resolved": 2 }
+      { "category": "UI 排版、图标与国际化", "count": 3, "resolved": 3 },
+      { "category": "自主节律与交付质检", "count": 1, "resolved": 1 }
     ]
   },
   "versions": [
+    {
+      "version": "v0.1.0",
+      "date": "2027-01-02",
+      "title": "正式版：开机自启优化、黑屏修复与启动提速、宽屏研报目录与全周期质检",
+      "title_en": "Stable: OS-Synced Auto-Launch, Black-Screen Fix, Wide Reader TOC & Summary Quality Gate",
+      "issues_fixed": 4,
+      "summary": "发布首个正式版 v0.1.0：重做开机自启与 --autostart 静默托盘驻留及状态校验；根治冷启动黑屏并引入增量索引提速；优化深度研报宽屏阅读区与目录导航；补齐年度/季度总结调度、预计算硬事实数据包、严格 7 大模块交付质检、路径规范化与日记页缺失周期告警。",
+      "summary_en": "First stable release v0.1.0: upgraded OS-synced auto-launch with --autostart silent tray boot, fixed desktop black screens with incremental Brain indexing, widened deep-report reading with TOC navigation, and delivered annual/quarterly summary scheduling with strict deliverable quality gates.",
+      "issue_ids": ["KM-16", "KM-17", "KM-18", "KM-19"],
+      "highlights": [
+        "【KM-16】新增即时品牌启动窗、内联首屏、desktop.log、did-fail-load/NetworkService/渲染进程自动重试与 GPU 降级，以及 BrainService.reindexIncremental() 增量索引。",
+        "【KM-17】新增 ReportToc.vue 目录导航，优化 ResearchView.vue 右侧宽屏阅读区与 DeepReportModal.vue 专注阅读弹窗。",
+        "【KM-18】新增 journalPolicy.ts，补齐年/季总结调度、硬事实数据包与双口径基准对账、7 大模块质检门禁、路径规范化、upsert_diary_section 与日记页缺失周期告警。",
+        "【KM-19】重做开机自启（Windows 绑定 process.execPath + --autostart 并清理无参旧项）、启动自动修复、boot-prefs.json 同步及设置页实时系统状态徽章。"
+      ]
+    },
     {
       "version": "v0.1.0-beta.3",
       "date": "2027-01-01",
